@@ -135,15 +135,24 @@ Hevelius asteroid DB).
 
 Caveats:
 
-* Sub length was chosen for aesthetics; 300 s subs trail anything faster than
-  ~0.6″/min, which is fine for main-belt objects but smears NEOs.
+* Archive subs are **180–300 s, bin 1** (Tomek, 2026-12-10). A single sub
+  reaches V ≈ 20.2–20.8 (SNR 5), deeper than the 60 s subs planned for new
+  campaigns. 300 s trails anything faster than ~0.6″/min by more than 1 FWHM:
+  fine for main-belt objects near opposition (≈3″ trail), smears NEOs. Trailed
+  movers need trail-fitting rather than PSF centroids (§6.2 stage 4).
 * Narrowband (Hα/OIII/SII) frames are mostly useless for asteroids (sun-like
   spectra, 3–7 nm bandwidth). Skip them in Phase 0; they may still be useful as
   astrometric epochs for bright objects later.
-* **Timing accuracy is unknown** (Q-2). DATE-OBS comes from the NINA PC clock.
-  The MPC needs mid-exposure UTC; ≤ 1 s for main-belt objects, ≤ 0.1 s is
-  desirable for NEOs. We need to know whether the PC was NTP/GPS-synced when
-  the archive was taken; if not, archive astrometry of fast movers is suspect.
+* **Timing.** DATE-OBS comes from the NINA PC clock, which is synced by the
+  stock Windows Time service (w32time) over NTP. Out of the box w32time on a
+  stand-alone PC polls rarely and keeps time only to roughly a second or worse,
+  and the offset was never logged. The MPC needs mid-exposure UTC
+  (DATE-OBS + EXPTIME/2 if DATE-OBS is shutter open; verify for NINA).
+  Impact: an error of 1–2 s moves a main-belt object (0.6″/min) by only
+  ~0.02″, so **archive astrometry of main-belt objects is fine**; a 10″/min NEO
+  moves 0.17″/s, so **archive NEO positions need a timing check** (compare O–C
+  along the direction of motion against JPL Horizons; a systematic along-track
+  residual reveals a clock offset). For new data, see §5.4 Time sync.
 * Frames may have been calibrated only as masters in PixInsight; individual
   subs may lack matching darks/flats (Q-3).
 
@@ -196,6 +205,16 @@ Filter choice: **L for everything astrometric.** Asteroids are faint and grey;
 L has ~3× the throughput of R/G/B. RGB only adds colour (taxonomy hints) and is
 not worth the depth loss at first.
 
+Sub length: the mount handles 300 s reliably and 600 s most of the time, but
+asteroid work does not need long subs. The sky gives ≈1.5 e⁻/px/s, so even a
+30 s sub is sky-limited: N short subs stacked on the mover reach the same
+depth as one long sub of the same total time, without trailing, and lose
+less to a satellite trail or a guiding glitch. Recommendation: **60 s for
+NEO/search work** (C1–C3), 30 s for fast movers, and up to 300 s when a field
+is shared with astrophotography and only main-belt objects matter. Shorter
+subs cost disk (more frames) and a little readout overhead, which local
+processing absorbs.
+
 ### 5.2 C3 search cadence, worked example
 
 * Visit = 5 × 60 s subs, stacked on stars → V ≈ 20.5 (SNR 5) per visit, MBA
@@ -238,8 +257,14 @@ priority (§5.4).
   (b) use the NINA Target Scheduler plugin fed from Hevelius;
   (c) runner drives NINA via its API task-by-task. Recommendation: **(c) in the
   long run** (needed for NEOCP interrupts), **(a) to start**, Q-5.
-* **Time sync.** Mandatory: GPS-disciplined or NTP time on the capture PC,
-  logged per night; record offset in FITS header (Q-2).
+* **Time sync.** The capture PC uses stock Windows NTP (w32time). Before C0
+  and NEOCP work, tighten it: either configure w32time for frequent polling
+  (`SpecialPollInterval` of ~15–60 min, several reliable servers, high-accuracy
+  settings) or replace it with a full NTP client (e.g. Meinberg NTP for
+  Windows) and, ideally, a GPS receiver as a local time source given the
+  limited internet. Target ≤ 0.1 s. Log the measured offset every night
+  (`w32tm /stripchart` or `ntpq -p`) and store it with the frames, so every
+  measurement carries a known timing uncertainty.
 * **Feedback loop.** Pipeline results (limiting mag, FWHM, cloud) feed back into
   the planner so a field with bad data is re-queued.
 
@@ -256,11 +281,24 @@ NINA ──FITS──► runner (site PC)            backend (Postgres + API)   
           raw archive (site / NAS)                 └─► ADES PSV ─► MPC submit / WAMO
 ```
 
-Principle: **heavy pixel work happens near the data** (site PC or a Linux box
-at the site), only catalogs, cutouts and metadata go to the backend. 122 MB ×
-~300 frames ≈ 37 GB/night is too much to upload from a remote site (Q-6:
-bandwidth at the Namibia site, and is there room for a dedicated processing
-machine?).
+Principle (decided 2026-12-10): **processing happens at the observatory**,
+because bandwidth from the site is limited. Raw frames never leave the site
+routinely. A night is ~100 × 300 s frames ≈ 12 GB for astrophotography, or
+~400 × 60 s ≈ 50 GB for a search night. What goes to the backend per night:
+
+| Item | Size |
+|------|------|
+| Frame metadata, WCS, quality, zero point | ~5 kB/frame |
+| Non-stationary detections only | ~10–50 kB/frame |
+| Cutouts of candidates and identified objects (64 × 64 px, 16-bit) | ~8 kB each, a few hundred |
+| Total | **≈ 5–25 MB/night** |
+
+Full star catalogs (Parquet, a few MB per frame) stay at the site and can be
+fetched on demand. The upload queue must tolerate outages: the runner keeps a
+local outbox and retries. NEOCP follow-up needs only a small upload, so a
+slow link is fine, but the latency budget (hours) means the processing must
+finish on site the same night. Open: what compute is available on site (Q-6,
+Q-7).
 
 ### 6.2 Stages
 
@@ -487,11 +525,11 @@ mostly the comparison-star logic and the exporter.
 ## 10. Open questions
 
 * **Q-1** Borówka rig: optics, camera, filters, mount, timeline?
-* **Q-2** Is the Namibia capture PC time-synced (NTP/GPS)? Since when?
+* **Q-2** ~~Time sync?~~ Answered 2026-12-10: stock Windows NTP. Action: tighten and log it (§5.4); verify how NINA stamps DATE-OBS (start vs. mid).
 * **Q-3** Are per-session darks/flats kept for archive subframes?
 * **Q-4** Use Rubin survey-progress data for field selection?
 * **Q-5** NINA execution model: generated sequences vs. live API control?
-* **Q-6** Internet bandwidth and spare compute at the Namibia site?
+* **Q-6** ~~Bandwidth?~~ Answered 2026-12-10: limited, so processing is local. Still open: which machine does it (the NINA PC or a separate box), its CPU/RAM/disk, and the actual link speed.
 * **Q-7** Is a GPU available (site or home) for synthetic tracking?
 * **Q-8** ~~Existing MPC code?~~ Answered 2026-12-10: neither site has one (neighbouring Hakos observatories do, but they are not ours). Still open: names to list as observers and measurers, and the observatory names for the request forms.
 * **Q-9** Willing to replace a narrowband filter with V (or g′/r′)?
@@ -504,6 +542,7 @@ mostly the comparison-star logic and the exporter.
 
 | Date | Decision |
 |------|----------|
+| 2026-12-10 | Processing runs at the observatory; only metadata, detections and cutouts are uploaded (§6.1). Archive subs are 180–300 s bin 1. Stock Windows NTP is enough for main-belt astrometry; tighten it before NEO work. |
 | 2026-12-10 | Neither site has an MPC code; code-acquisition campaigns (C0) are an explicit phase for each site (§6.6). |
 | 2026-12-10 | v0.1 drafted. Report in ADES v2022 PSV only. L filter for astrometry. Pixel work stays near the data; backend stores catalogs/metadata. |
 
