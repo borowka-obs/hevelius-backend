@@ -5,6 +5,23 @@ and this project versioning adheres to [Semantic Versioning](https://semver.org/
 
 ## 0.7.0 (unreleased)
 
+- New `GET /api/tasks/{task_id}/asteroids`: lists catalogue asteroids
+  (MPCORB, `asteroids` table) predicted inside a plate-solved frame, using
+  the stored WCS (`he_solved_*`, `he_resx`/`he_resy`) and mid-exposure time
+  (`he_obsstart` + exposure/2). Returns astrometric RA/Dec (light-time
+  corrected, topocentric when the site is known), 0-based pixel x/y, HG
+  apparent magnitude, distances, phase angle and sky motion. Optional
+  `mag_max` and `margin_px`. Falls back to a half-diagonal cone when the
+  frame has no CD matrix. New `hevelius.frame_asteroids` module.
+- Fixed asteroid positions in `asteroid visible` and
+  `GET /api/asteroids/{id}/visibility`: two bugs made every prediction wrong.
+  (1) MPC packed epochs (e.g. `K2555` = 2025 May 5) were parsed as
+  half-month designations, failed, and silently fell back to J2000, so orbits
+  were propagated from the wrong epoch by ~25 years. (2) Earth's position came
+  from `get_body("earth")`, which is the GCRS origin (0,0,0), so "geocentric"
+  directions were really heliocentric. Both are fixed; altitudes, best times
+  and magnitudes from those commands will change.
+
 - Rewrote `GET /api/tasks/histogram` (schema v27) as a real SQL-side
   aggregation instead of fetching every matching row into Python - the old
   version (added but never wired up to the frontend) hardcoded 1° bins and

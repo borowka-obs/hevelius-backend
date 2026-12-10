@@ -1371,6 +1371,96 @@ components:
           format: float
           nullable: true
           description: Estimated apparent magnitude, if H is known
+    TaskAsteroidsResponse:
+      type: object
+      properties:
+        status:
+          type: boolean
+        task_id:
+          type: integer
+        obs_time:
+          type: string
+          description: Mid-exposure time used (UTC, ISO)
+        center_ra:
+          type: number
+        center_dec:
+          type: number
+        width_px:
+          type: integer
+        height_px:
+          type: integer
+        topocentric:
+          type: boolean
+          description: False if no site location was known (geocentric positions)
+        fov_shape:
+          type: string
+          enum: [wcs, circle]
+          description: wcs = exact frame via CD matrix; circle = half-diagonal radius (no CD matrix)
+        search_radius_deg:
+          type: number
+        catalogue_checked:
+          type: integer
+        asteroids:
+          type: array
+          items:
+            $ref: '#/components/schemas/FrameAsteroid'
+        msg:
+          type: string
+    FrameAsteroid:
+      type: object
+      properties:
+        asteroid_id:
+          type: integer
+        number:
+          type: integer
+          nullable: true
+        designation:
+          type: string
+        name:
+          type: string
+          nullable: true
+        ra:
+          type: number
+          description: Predicted astrometric RA (deg, ICRS) at mid-exposure
+        dec:
+          type: number
+          description: Predicted astrometric Dec (deg, ICRS) at mid-exposure
+        x:
+          type: number
+          nullable: true
+          description: Pixel x, 0-based (add 1 for FITS/DS9); null without a CD matrix
+        y:
+          type: number
+          nullable: true
+          description: Pixel y, 0-based (add 1 for FITS/DS9); null without a CD matrix
+        apparent_magnitude:
+          type: number
+          nullable: true
+          description: Predicted V magnitude (HG system); null if H unknown
+        absolute_magnitude:
+          type: number
+          nullable: true
+        r_au:
+          type: number
+        delta_au:
+          type: number
+        phase_deg:
+          type: number
+        rate_ra_arcsec_min:
+          type: number
+          description: Motion in RA*cos(Dec), arcsec/min
+        rate_dec_arcsec_min:
+          type: number
+        rate_arcsec_min:
+          type: number
+        motion_pa_deg:
+          type: number
+          description: Direction of motion, degrees from North through East
+        elements_epoch:
+          type: string
+        epoch_age_days:
+          type: number
+          description: Observation time minus elements epoch (days)
     AsteroidVisibilityResponse:
       type: object
       properties:
@@ -4143,6 +4233,51 @@ paths:
           description: Telescope has no location configured
         '404':
           description: Asteroid or telescope not found
+      security:
+        - bearerAuth: []
+  /api/tasks/{task_id}/asteroids:
+    get:
+      summary: List known asteroids expected in a plate-solved frame
+      description: >-
+        Uses the frame's stored plate solution (tasks.he_solved_*, he_resx/he_resy)
+        and mid-exposure time (he_obsstart + exposure/2, UTC) to predict which
+        catalogue asteroids (asteroids table, MPCORB) fall inside the frame.
+        Positions are astrometric (light-time corrected), topocentric when the site
+        is known (FITS site, else telescope), from two-body propagation of the
+        stored osculating elements. Scans the whole catalogue, so expect a few
+        seconds per call with a full MPCORB load.
+      parameters:
+        - name: task_id
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: mag_max
+          in: query
+          description: Drop asteroids predicted fainter than this (objects without H are kept)
+          required: false
+          schema:
+            type: number
+        - name: margin_px
+          in: query
+          description: Also include asteroids up to this many pixels outside the frame edges
+          required: false
+          schema:
+            type: number
+            default: 0
+            minimum: 0
+            maximum: 10000
+      responses:
+        '200':
+          description: Asteroids predicted in the frame, brightest first
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskAsteroidsResponse'
+        '400':
+          description: Frame not plate-solved, or size/time unknown
+        '404':
+          description: Task not found
       security:
         - bearerAuth: []
   /api/asteroid-tags:

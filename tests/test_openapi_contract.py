@@ -75,6 +75,7 @@ class TestOpenAPISpec(unittest.TestCase):
             "/api/asteroids",
             "/api/asteroids/{asteroid_id}",
             "/api/asteroids/{asteroid_id}/visibility",
+            "/api/tasks/{task_id}/asteroids",
             "/api/asteroid-tags",
             "/api/asteroid-tags/{tag_id}",
             "/api/asteroids/{asteroid_id}/tags",

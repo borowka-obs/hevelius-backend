@@ -17,7 +17,7 @@ from astropy.coordinates import (
     CartesianRepresentation,
     EarthLocation,
     GCRS,
-    get_body,
+    get_body_barycentric,
     solar_system_ephemeris,
 )
 from astropy.time import Time
@@ -195,35 +195,32 @@ def _unpack_permanent_number(designation: str) -> Optional[int]:
     return None
 
 
+_PACKED_DIGITS = "0123456789ABCDEFGHIJKLMNOPQRSTUV"
+
+
 def _unpack_epoch(packed: str) -> float:
-    """Convert MPC packed epoch (5 chars, e.g. K22A2) to Julian Date (approximate)."""
-    packed = packed.strip()
-    if len(packed) < 5:
-        return 2451545.0  # J2000 fallback
-    # Format: IY XX P (year 2 digits, half-month letter, day-in-half letter+digit)
-    # Half-months A=Jan1-15, B=Jan16-31, ..., Y=Dec16-31 (skip I)
-    half = "ABCDEFGHJKLMNOPQRSTUVWXY"  # 24 half-months
+    """
+    Convert an MPC packed date (MPCORB epoch column) to a TT Julian Date.
+
+    Format: century letter (I=18xx, J=19xx, K=20xx), two-digit year, month
+    (1-9, A-C) and day (1-9, A-V), optionally followed by decimal digits of the
+    day fraction. Examples: K2555 = 2025 May 5.0, K01AM = 2001 Oct 22.0.
+    Returns J2000.0 if the string cannot be parsed.
+    """
+    packed = (packed or "").strip()
+    centuries = {"I": 1800, "J": 1900, "K": 2000, "L": 2100}
     try:
-        yy = int(packed[0:2])
-        year = 2000 + yy if yy < 50 else 1900 + yy
-        x = packed[2]
-        if x not in half:
+        if len(packed) < 5 or packed[0] not in centuries:
             return 2451545.0
-        half_idx = half.index(x)
-        month = (half_idx // 2) + 1
-        day_off = (half_idx % 2) * 15
-        day_char = packed[3] if len(packed) > 3 else "0"
-        day_digit = packed[4] if len(packed) > 4 else "0"
-        if day_char.isalpha():
-            day = ord(day_char.upper()) - ord("A") + 10
-        else:
-            day = int(day_char) if day_char.isdigit() else 0
-        day += day_off
-        frac = int(day_digit) / 10.0 if day_digit.isdigit() else 0.0
-        day += frac
+        year = centuries[packed[0]] + int(packed[1:3])
+        month = _PACKED_DIGITS.index(packed[3].upper())
+        day = _PACKED_DIGITS.index(packed[4].upper())
+        frac = float("0." + packed[5:]) if len(packed) > 5 else 0.0
+        if not 1 <= month <= 12 or not 1 <= day <= 31:
+            return 2451545.0
         t = Time(f"{year}-{month:02d}-{day:02d}", format="iso", scale="tt")
-        return t.jd
-    except (ValueError, IndexError):
+        return t.jd + frac
+    except ValueError:
         return 2451545.0
 
 
@@ -501,15 +498,19 @@ def load_mpcorb_into_db(conn, path: Optional[str] = None, limit: Optional[int] =
     return count
 
 
-def _kepler_M_to_E(M_deg: float, e: float) -> float:
-    """Solve Kepler equation M = E - e*sin(E) for E (radians)."""
+def _kepler_M_to_E(M_deg, e):
+    """Solve Kepler equation M = E - e*sin(E) for E (radians).
+
+    Works on scalars and on numpy arrays (element-wise), so the same solver
+    serves single-object curves and whole-catalogue frame searches.
+    """
     M = np.radians(M_deg)
     E = M
     for _ in range(30):
         d = E - e * np.sin(E) - M
-        if abs(d) < 1e-10:
+        if np.all(np.abs(d) < 1e-10):
             break
-        E -= d / (1 - e * np.cos(E))
+        E = E - d / (1 - e * np.cos(E))
     return E
 
 
@@ -554,6 +555,23 @@ def _orbit_position_at_jd(
     return (x, y, z)
 
 
+def _earth_heliocentric(times):
+    """
+    Heliocentric position of the Earth (geocentre) at `times`, as a
+    CartesianRepresentation in ICRS-aligned (J2000 equatorial) axes.
+
+    Note: astropy's get_body("earth", t) returns a GCRS coordinate, i.e. the
+    origin of a geocentric frame, which is always (0, 0, 0). Subtracting it
+    from a heliocentric asteroid vector leaves the asteroid's *heliocentric*
+    direction, not the direction seen from Earth. Use barycentric Earth minus
+    barycentric Sun instead.
+    """
+    with solar_system_ephemeris.set("builtin"):
+        earth = get_body_barycentric("earth", times)
+        sun = get_body_barycentric("sun", times)
+    return earth - sun
+
+
 def _ecliptic_to_equatorial(xe, ye, ze):
     """Ecliptic (J2000) to equatorial (same origin). Obliquity ~23.44 deg."""
     eps = np.radians(23.4392911)
@@ -565,12 +583,32 @@ def _ecliptic_to_equatorial(xe, ye, ze):
 
 def _apparent_magnitude(H: float, G: float, r_au: float, delta_au: float, phase_deg: float) -> float:
     """Apparent magnitude from H, G (phase slope), r (helio dist), delta (obs dist), phase angle."""
-    if H is None or r_au <= 0 or delta_au <= 0:
+    if H is None:
+        return 99.0
+    if np.ndim(r_au) or np.ndim(delta_au) or np.ndim(H):
+        return _apparent_magnitude_array(H, G, r_au, delta_au, phase_deg)
+    if r_au <= 0 or delta_au <= 0:
         return 99.0
     phi1 = np.exp(-3.33 * np.tan(np.radians(phase_deg) / 2) ** 0.63)
     phi2 = np.exp(-1.87 * np.tan(np.radians(phase_deg) / 2) ** 1.22)
     phi = (1 - G) * phi1 + G * phi2
     return H + 5 * np.log10(r_au * delta_au) - 2.5 * np.log10(phi)
+
+
+def _apparent_magnitude_array(H, G, r_au, delta_au, phase_deg):
+    """Vectorised HG magnitude; NaN where H is unknown, 99 for degenerate geometry."""
+    H = np.asarray(H, dtype=float)
+    G = np.where(np.isnan(np.asarray(G, dtype=float)), 0.15, G)
+    r_au = np.asarray(r_au, dtype=float)
+    delta_au = np.asarray(delta_au, dtype=float)
+    half_phase = np.radians(np.asarray(phase_deg, dtype=float)) / 2
+    phi1 = np.exp(-3.33 * np.tan(half_phase) ** 0.63)
+    phi2 = np.exp(-1.87 * np.tan(half_phase) ** 1.22)
+    phi = (1 - G) * phi1 + G * phi2
+    ok = (r_au > 0) & (delta_au > 0) & (phi > 0)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        mag = H + 5 * np.log10(r_au * delta_au) - 2.5 * np.log10(phi)
+    return np.where(ok, mag, 99.0)
 
 
 def _xyz_to_radec(x: float, y: float, z: float) -> Tuple[float, float]:
@@ -634,10 +672,10 @@ def compute_visibility(
 
     _progress("Computing Earth position at midnight...")
     with solar_system_ephemeris.set("builtin"):
-        earth_mid = get_body("earth", t_midnight)
-    ex_mid = earth_mid.cartesian.x.to(u.AU).value
-    ey_mid = earth_mid.cartesian.y.to(u.AU).value
-    ez_mid = earth_mid.cartesian.z.to(u.AU).value
+        earth_mid = _earth_heliocentric(t_midnight)
+    ex_mid = earth_mid.x.to(u.AU).value
+    ey_mid = earth_mid.y.to(u.AU).value
+    ez_mid = earth_mid.z.to(u.AU).value
 
     _progress("Querying asteroids from database...")
     conn = db.connect()
@@ -783,16 +821,16 @@ def compute_visibility(
                 if abs(transit_offset_h) <= night_half_h:
                     t_transit = t_midnight + transit_offset_h * u.hour
                     with solar_system_ephemeris.set("builtin"):
-                        earth_tr = get_body("earth", t_transit)
+                        earth_tr = _earth_heliocentric(t_transit)
                     x_tr, y_tr, z_tr = _orbit_position_at_jd(
                         epoch_jd, float(a), float(e), float(inc), float(node),
                         float(peri), float(M_epoch), float(n), t_transit.jd,
                     )
                     xe_tr, ye_tr, ze_tr = _ecliptic_to_equatorial(x_tr, y_tr, z_tr)
                     ast_geo_tr = (
-                        xe_tr - earth_tr.cartesian.x.to(u.AU).value,
-                        ye_tr - earth_tr.cartesian.y.to(u.AU).value,
-                        ze_tr - earth_tr.cartesian.z.to(u.AU).value,
+                        xe_tr - earth_tr.x.to(u.AU).value,
+                        ye_tr - earth_tr.y.to(u.AU).value,
+                        ze_tr - earth_tr.z.to(u.AU).value,
                     )
                     gcrs_tr = GCRS(
                         CartesianRepresentation(
@@ -882,12 +920,12 @@ def compute_asteroid_visibility_curve(
     epoch_jd = _unpack_epoch(epoch_s)
 
     with solar_system_ephemeris.set("builtin"):
-        earth_positions = get_body("earth", times)
+        earth_positions = _earth_heliocentric(times)
         moon_alt = night._moon_altitudes(location, times)
         moonrise, moonset = night.moon_rise_set(location, night_start, night_end)
-    ex = earth_positions.cartesian.x.to(u.AU).value
-    ey = earth_positions.cartesian.y.to(u.AU).value
-    ez = earth_positions.cartesian.z.to(u.AU).value
+    ex = earth_positions.x.to(u.AU).value
+    ey = earth_positions.y.to(u.AU).value
+    ez = earth_positions.z.to(u.AU).value
 
     geo_x = np.empty(n_samples)
     geo_y = np.empty(n_samples)
