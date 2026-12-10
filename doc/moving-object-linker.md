@@ -462,6 +462,43 @@ near-identical positions):
 | `exp` | exposure time, s |
 | `logSNR`, `seeing` | from detection / frame FWHM |
 
+### 9.1 Stations without an MPC code
+
+Neither the Namibia telescope nor Borówka has an observatory code yet. The
+MPC assigns one only after astrometry is submitted under the placeholder code
+`XXX` and an Observatory Code Request Form is filed with that submission's
+id ([MPC observatory codes](https://docs.minorplanetcenter.net/mpc-ops-docs/observatory-and-program-codes/observatory-codes/)).
+Current requirements:
+
+- at least **10 numbered NEAs, each fainter than mag 16** (no comets, no
+  unnumbered objects);
+- each object on **two distinct nights**, preferably < 1 week apart;
+- **3–5 positions per object per night** (single positions get the whole
+  batch rejected), at least one with a magnitude per object per night;
+- ADES PSV or XML with `stn = XXX` in header and rows, plus a header
+  comment giving longitude, latitude, altitude and their source, matching
+  the request form exactly.
+
+Implications for this design:
+
+- `telescopes.mpc_code` stays NULL until assigned; the exporter then writes
+  `XXX` and the site-coordinates comment (needs telescope altitude above
+  sea level and the coordinate source stored alongside lat/lon).
+- The code-request campaign is a targeted run, not a search: pick numbered
+  NEAs (tag `neo`) fainter than 16 using the existing `asteroid visible`
+  machinery, image each on two nights, and run them through this linker as
+  **known** tracklets. It doubles as the end-to-end astrometry validation
+  (§10) before any unknowns are reported. Campaign planning itself belongs in
+  the top-level design document.
+- Codes must not be shared by telescopes more than 100 m apart (closer for
+  NEO work), and hosting facilities can hold one shared code. If the
+  Namibia telescope sits within that distance of a neighbouring Hakos code,
+  using that code may be an option worth asking the MPC or the host about.
+- Borówka needs its own code and its own campaign once that scope is
+  running.
+
+### 9.2 Reporting known objects
+
 Known objects are worth reporting too (especially `known_poor`), but only
 after the astrometry is validated against known objects (§10) and the clock
 accuracy is established.
@@ -496,8 +533,7 @@ accuracy is established.
 
 ## 12. Open questions
 
-1. Do the Namibia site and Borówka already have **MPC observatory codes**? If
-   not, the first submissions of known objects are what gets a code assigned.
+1. ~~MPC observatory codes?~~ Answered: neither site has one; see §9.1.
 2. Is the **storage split** OK (full catalogues as sidecar files, only
    transients in Postgres)?
 3. How is the **observatory PC clock** synchronised, and what does DATE-OBS
