@@ -348,21 +348,66 @@ This list adds what the wider pipeline needs on top of it:
   human-review gate stays on for discoveries permanently.
 * Never submit preliminary measurements to be "improved later".
 
-### 6.6 Observatory code (C0)
+### 6.6 Observatory code campaigns (C0) — both sites
 
-Per MPC (Dec 2026): submit, in a **single ADES submission using code `XXX`**,
-astrometry of **≥ 10 numbered NEOs, each fainter than V 16, each on two nights**
-(preferably < 1 week apart), **3–5 positions per object per night**, at least
-one magnitude per object per night, with a comment line
-`Long. … E, Lat. … N, Alt. …m, Google Earth` (coordinates to 0.1″, WGS-84, east
-longitude). Then, same day, fill in the new-code request form with the
-submission id. Codes are assigned roughly weekly; poor residuals mean no code.
+**Status (2026-12-10):** neither Tomek's Namibia telescope nor Borówka has an
+MPC observatory code. Neighbouring observatories at Hakos have their own codes,
+but those belong to other operators; we apply for our own. Without a code
+nothing else in §6 can be submitted, so **C0 is the first observing campaign
+at each site** and gates Phase 3.
 
-Pipeline implication: Phase 2 needs a target selector "numbered NEOs, V 16–19,
-observable tonight", which the existing `asteroid visible` scan can do with a
-NEO filter (perihelion q < 1.3 AU derived from `a`, `e`), Q-8: does the Hakos
-hosting facility already have a code that could be shared? (MPC usually issues
-codes per telescope/programme; ask.)
+**MPC requirements (Dec 2026).** Submit, in a **single ADES submission using
+code `XXX`**, astrometry of **≥ 10 numbered NEOs, each fainter than V 16, each
+on two nights** (preferably < 1 week apart; the 10 objects need not share the
+same nights), **3–5 positions per object per night** (single positions get the
+whole batch rejected; more than 5 is not useful), at least one magnitude per
+object per night, and a comment line
+`Long. … E, Lat. … N, Alt. …m, Google Earth` (coordinates to 0.1″ or better,
+WGS-84, east longitude, altitude above mean sea level). The same day, fill in
+the new-code request form with the submission id from the acknowledgement
+e-mail and the same coordinates. Observatory name must not be a living
+person's name. Codes are assigned manually, roughly weekly; large residuals
+mean no code; check WAMO for rejections, and reply on the MPCHLP thread after
+two weeks of silence.
+
+**Campaign plan, per site.**
+
+1. *Prerequisites* (before the first night):
+   * Site coordinates to 0.1″ (GPS or Google Earth, WGS-84) and altitude.
+   * Capture PC on NTP/GPS time, offset logged (Q-2).
+   * Calibration masters for the chosen exposure; Phase 1 astrometric core
+     working on archive frames with RMS O–C < 0.3″ on known objects.
+   * ADES v2022 PSV writer, validated on `submit_psv_test`.
+2. *Target selection* (Hevelius): numbered asteroids with q < 1.3 AU (derived
+   from `a`, `e` in the `asteroids` table), predicted V 16.0–18.5, altitude >
+   35° for ≥ 1.5 h, motion < 5″/min (keeps trailing small with 30–60 s subs),
+   Moon > 40° away. Prefer objects with small ephemeris uncertainty. Pick
+   ~14–16 candidates so clouds or a bad night still leave 10 with two nights.
+   Implementation: a `--neo` / q filter on `asteroid visible`, plus an n-body
+   ephemeris check for the chosen few.
+3. *Observing*: per object per night, 4–5 frames (L, 30–60 s, chosen so the
+   trail stays < 1 FWHM) spaced ≥ 10–15 min apart, so the 3–5 reported
+   positions show clear motion. The wide field often holds 2+ NEOs of a night's
+   list only by luck; plan one pointing per object. Rough budget: 10 objects ×
+   5 visits × ~1.5 min ≈ 75 min of telescope time per night, so both nights
+   fit alongside normal imaging. Second night 1–6 nights later.
+4. *Reduction and check*: measure, compare to JPL Horizons; drop any position
+   with |O–C| > 1″; confirm every object still has ≥ 3 good positions on both
+   nights and a magnitude each night.
+5. *Submission*: one ADES submission (code `XXX`, comment line), then the
+   request form the same day. Store the submission id and status in
+   `mpc_submissions`; when the code arrives, set `telescopes.mpc_code`.
+
+**Namibia (now).** Southern-hemisphere numbered NEOs at V 16–18.5 are easily
+within reach (single 60 s frame SNR ≥ 10 to V ≈ 19). Start as soon as Phase 1
+residuals are good; the archive work and C0 can overlap. Consider running C0
+in dark time just after the new Moon to maximise target choice.
+
+**Borówka (when the rig is ready).** Same procedure, separate code (different
+site). It needs its own coordinates, telescope description, and its own
+residual check, since its optics and seeing will differ. Plan it for the first
+stretch of clear weather after commissioning; Polish winters may make two
+nights within a week the hard part, so keep a larger candidate list (~20).
 
 ### 6.7 Automation levels
 
@@ -416,11 +461,11 @@ mostly the comparison-star logic and the exporter.
 |-------|---------|----------------|
 | **0 Inventory** | Archive report (fields, filters, epochs, expected known asteroids per frame via backend DB). Check PC time sync history. | We know which archive sets are worth processing |
 | **1 Astrometric core** | Calibration library, ASTAP + Gaia SIP refinement, SEP extraction, zero points, known-object ID with n-body refinement, O–C report | RMS O–C < 0.3″ on ≥ 100 known objects; measured limiting mag |
-| **2 Observatory code** | C0 campaign scheduled via night plan; ADES v2022 writer; test endpoint; submission | MPC code for Namibia |
+| **2 Observatory code (Namibia)** | C0 campaign (§6.6): NEO target selector, ADES v2022 writer, test endpoint, `XXX` submission + request form | MPC code for Namibia |
 | **3 Routine reporting** | Known-object submissions (L0→L1), NEOCP poller + follow-up scheduling, review UI in hevelius-web, WAMO feedback | Weekly submissions, NEOCP confirmations |
 | **4 Search** | C3 fields, catalog linking, difference imaging, then GPU shift-and-stack; multi-night linking; Find_Orb/digest2 vetting | First own designations / NEO candidate reports |
 | **5 Photometry** | VSX/ensemble photometry, AAVSO export, ALCDEF light curves | First accepted AAVSO submission |
-| **6 Borówka** | Second rig onboarded, second code, two-station confirmation | Second MPC code |
+| **6 Borówka** | Second rig onboarded, C0 campaign for Borówka (§6.6), two-station confirmation | MPC code for Borówka |
 
 ## 9. Assumptions
 
@@ -448,8 +493,7 @@ mostly the comparison-star logic and the exporter.
 * **Q-5** NINA execution model: generated sequences vs. live API control?
 * **Q-6** Internet bandwidth and spare compute at the Namibia site?
 * **Q-7** Is a GPU available (site or home) for synthetic tracking?
-* **Q-8** Does the hosting facility already have an MPC code we should use or
-  avoid? Who are the "observers" and "measurers" to list?
+* **Q-8** ~~Existing MPC code?~~ Answered 2026-12-10: neither site has one (neighbouring Hakos observatories do, but they are not ours). Still open: names to list as observers and measurers, and the observatory names for the request forms.
 * **Q-9** Willing to replace a narrowband filter with V (or g′/r′)?
 * **Q-10** Interest in exoplanet transits (needs defocus, different setup)?
 * **Q-11** Existing AAVSO observer code?
@@ -460,6 +504,7 @@ mostly the comparison-star logic and the exporter.
 
 | Date | Decision |
 |------|----------|
+| 2026-12-10 | Neither site has an MPC code; code-acquisition campaigns (C0) are an explicit phase for each site (§6.6). |
 | 2026-12-10 | v0.1 drafted. Report in ADES v2022 PSV only. L filter for astrometry. Pixel work stays near the data; backend stores catalogs/metadata. |
 
 ## 12. References
