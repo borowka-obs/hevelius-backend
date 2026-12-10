@@ -1895,6 +1895,187 @@ components:
           type: integer
         pages:
           type: integer
+    FrameProcessing:
+      type: object
+      description: >
+        Per-frame result of calibration, plate solving and source extraction
+        (written by hevelius-runner `volumes process`).
+      properties:
+        processed_at:
+          type: string
+          format: date-time
+          readOnly: true
+        runner_version:
+          type: string
+          nullable: true
+        calibration:
+          type: string
+          nullable: true
+          description: Applied master frames, e.g. 'bias,dark,flat'
+        solver:
+          type: string
+          nullable: true
+          description: Plate solver used (astap, astrometry.net, header)
+        ra:
+          type: number
+          nullable: true
+          description: Frame center RA (deg, J2000)
+        decl:
+          type: number
+          nullable: true
+          description: Frame center Dec (deg, J2000)
+        pixscale:
+          type: number
+          nullable: true
+          description: arcsec/pixel
+        rotation:
+          type: number
+          nullable: true
+          description: Position angle (deg)
+        fov_x:
+          type: number
+          nullable: true
+          description: Field width (deg)
+        fov_y:
+          type: number
+          nullable: true
+          description: Field height (deg)
+        wcs:
+          type: object
+          nullable: true
+          additionalProperties: true
+          description: WCS keywords (CRVAL/CRPIX/CD/SIP...)
+        bkg_median:
+          type: number
+          nullable: true
+        bkg_rms:
+          type: number
+          nullable: true
+        fwhm_median:
+          type: number
+          nullable: true
+          description: Median FWHM (pixels)
+        n_sources:
+          type: integer
+          nullable: true
+        detect_threshold:
+          type: number
+          nullable: true
+          description: Extraction threshold (sigma above background)
+        zeropoint:
+          type: number
+          nullable: true
+        mag_limit:
+          type: number
+          nullable: true
+    Detection:
+      type: object
+      description: One source extracted from a frame.
+      required: [x, y]
+      properties:
+        detection_id:
+          type: integer
+          readOnly: true
+        x:
+          type: number
+          description: Pixel x (0-based)
+        y:
+          type: number
+          description: Pixel y (0-based)
+        ra:
+          type: number
+          nullable: true
+          description: deg, J2000
+        decl:
+          type: number
+          nullable: true
+          description: deg, J2000
+        flux:
+          type: number
+          nullable: true
+        flux_err:
+          type: number
+          nullable: true
+        mag_inst:
+          type: number
+          nullable: true
+          description: -2.5 log10(flux / exposure)
+        mag_err:
+          type: number
+          nullable: true
+        fwhm:
+          type: number
+          nullable: true
+        a:
+          type: number
+          nullable: true
+        b:
+          type: number
+          nullable: true
+        theta:
+          type: number
+          nullable: true
+        peak:
+          type: number
+          nullable: true
+        snr:
+          type: number
+          nullable: true
+        flags:
+          type: integer
+          nullable: true
+    DetectionsUpload:
+      type: object
+      required: [detections]
+      properties:
+        frame:
+          allOf:
+            - $ref: '#/components/schemas/FrameProcessing'
+          nullable: true
+          description: Frame-level results. Required unless append is true.
+        detections:
+          type: array
+          maxItems: 50000
+          items:
+            $ref: '#/components/schemas/Detection'
+        append:
+          type: boolean
+          default: false
+          description: >
+            false (default) replaces the frame row and all existing detections for the task.
+            true adds detections to those already stored (chunked uploads).
+    DetectionsUploadResponse:
+      type: object
+      properties:
+        status:
+          type: boolean
+        task_id:
+          type: integer
+        inserted:
+          type: integer
+        total:
+          type: integer
+        msg:
+          type: string
+    DetectionsResponse:
+      type: object
+      properties:
+        status:
+          type: boolean
+        task_id:
+          type: integer
+        frame:
+          allOf:
+            - $ref: '#/components/schemas/FrameProcessing'
+          nullable: true
+        total:
+          type: integer
+        detections:
+          type: array
+          items:
+            $ref: '#/components/schemas/Detection'
+        msg:
+          type: string
 paths:
   /api/version:
     get:
@@ -4313,5 +4494,98 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/StatusMsg'
+      security:
+        - bearerAuth: []
+  /api/tasks/{task_id}/detections:
+    get:
+      summary: Get frame processing results and detections
+      description: >
+        Returns the processing summary (plate solution, background, FWHM) and a page
+        of detected sources for a frame.
+      parameters:
+        - name: task_id
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 1000
+            minimum: 1
+            maximum: 100000
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            default: 0
+            minimum: 0
+      responses:
+        '200':
+          description: Processing results
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DetectionsResponse'
+        '404':
+          description: Task not found
+      security:
+        - bearerAuth: []
+    post:
+      summary: Store frame processing results and detections
+      description: >
+        Called by hevelius-runner `volumes process`. Without append, replaces any
+        earlier results for the task (re-processing is idempotent). Frames with more
+        than 50000 sources are uploaded in chunks: first without append, then with
+        append true. Only the task owner may write.
+      parameters:
+        - name: task_id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DetectionsUpload'
+      responses:
+        '200':
+          description: Stored
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DetectionsUploadResponse'
+        '400':
+          description: append true without an earlier upload
+        '403':
+          description: Task belongs to another user
+        '404':
+          description: Task not found
+        '422':
+          description: Validation error
+      security:
+        - bearerAuth: []
+    delete:
+      summary: Remove frame processing results and detections
+      parameters:
+        - name: task_id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Removed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatusMsg'
+        '403':
+          description: Task belongs to another user
+        '404':
+          description: Task not found
       security:
         - bearerAuth: []

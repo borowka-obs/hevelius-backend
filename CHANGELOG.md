@@ -5,6 +5,12 @@ and this project versioning adheres to [Semantic Versioning](https://semver.org/
 
 ## 0.7.0 (unreleased)
 
+- Added frame processing results and source detections (schema v28): new
+  `frame_processing` and `detections` tables and
+  `GET/POST/DELETE /api/tasks/{task_id}/detections`. hevelius-runner's
+  `volumes process` uploads the plate solution, background/FWHM stats and every
+  extracted source here, in chunks of up to 50000 per request. This is the input
+  for known-asteroid matching and moving-object search.
 - Rewrote `GET /api/tasks/histogram` (schema v27) as a real SQL-side
   aggregation instead of fetching every matching row into Python - the old
   version (added but never wired up to the frontend) hardcoded 1° bins and

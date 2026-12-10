@@ -20,6 +20,21 @@ python bin/hevelius migrate
 
 he_solved_ra - Right Ascension, from the plate solving, in degrees (0-359)
 
+### Schema version 28 (frame processing and detections)
+
+First building block of the asteroid search pipeline. Filled by hevelius-runner's
+`volumes process` step through `POST /api/tasks/{task_id}/detections`.
+
+- **frame_processing** (new, one row per task) – plate solution (center **ra**/**decl**,
+  **pixscale**, **rotation**, **fov_x**/**fov_y**, full **wcs** as JSONB), which solver and
+  calibration masters were used, background median/rms, median FWHM, source count and
+  extraction threshold. **zeropoint** and **mag_limit** stay NULL until photometric
+  calibration exists. Re-processing a frame replaces the row.
+- **detections** (new) – one row per extracted source: pixel **x**/**y**, **ra**/**decl**,
+  flux and instrumental magnitude with errors, shape (**fwhm**, **a**, **b**, **theta**),
+  **peak**, **snr** and sep **flags**. Indexed by **task_id** and **(decl, ra)**. Both tables
+  cascade-delete with their task.
+
 ### Schema version 27 (sky grid indexes)
 
 - **tasks** – Added indexes on **state**, **scope_id**, the combined **(state, scope_id)**,
