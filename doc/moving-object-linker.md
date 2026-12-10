@@ -383,6 +383,15 @@ needed for the per-group work in this design.
 
 ## 7. Known-object identification
 
+Builds on `hevelius/frame_asteroids.py` (PR 127), which already screens the
+whole catalogue vectorised and returns topocentric, light-time corrected
+positions, magnitude, rate, motion PA and `epoch_age_days` for one frame
+time. The linker adds `find_asteroids_in_footprint(conn, ra, dec, radius_deg,
+times, location)`: screen once per field-night with a margin wide enough for
+the night's motion, then refine per frame time. PR 127 also fixes two
+`asteroid.py` bugs (packed-epoch fallback, Earth position), so the linker
+depends on it being merged.
+
 For each field-night:
 
 1. **Coarse selection.** Propagate every asteroid in `asteroids` to the
@@ -415,7 +424,7 @@ For each field-night:
 identification; years away, Jupiter perturbations push errors to arcminutes
 and beyond. Archival frames are often years old, so:
 
-- frames within `local_epoch_window` (default ±180 days, to be tuned in
+- frames with `epoch_age_days` within `local_epoch_window` (default ±180 days, to be tuned in
   validation) of the MPCORB epoch use the local propagator;
 - older frames, and any `unknown` tracklet before it is promoted for review,
   are checked against **IMCCE SkyBoT** cone search, which takes an epoch and
