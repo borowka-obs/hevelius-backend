@@ -103,23 +103,35 @@ immediately discard. Proposal:
   stationary filter for their field-night (typically ~1% of sources).
 - `frame_analysis` (§6) records where the catalogue file is and its summary.
 
-### Where it runs (proposed)
+### Where it runs (decided 2026-12-10: on-site, bandwidth is limited)
 
-The observatory PCs (Windows 10/11 with NINA) are available for extra
-software, including a local database if needed. Proposal:
+The observatory PCs (Windows 10/11 with NINA) can run extra software. Upload
+bandwidth from the site is limited, so catalogues do **not** leave the site.
+Split:
 
-- **On-site PC**: plate solving against Gaia DR3 and source extraction, right
-  after each frame lands (runner `volumes`/file monitor hook). It writes the
-  sidecar catalogue next to the FITS file. The 120 MB frame never leaves the
-  site for this purpose.
-- **Upload**: the runner uploads the compressed sidecar catalogue (roughly
-  1–10 MB per frame) and the frame summary to the backend API.
-- **Backend**: grouping, stationary removal, linking, known-object matching,
-  review and ADES export, since that is where the asteroid database lives.
+- **On-site PC (runner)**: plate solving, source extraction and the sidecar
+  `<stem>.cat.fits`; then, per field-night, grouping (§4), stationary
+  removal (§5.1) and linking (§5.2–5.5). It also cuts small stamps
+  (64 × 64 px, a few kB each) for every tracklet.
+- **Upload** (kilobytes per field-night): frame summaries
+  (`frame_analysis`), the field-night, its transient detections and its
+  tracklets with their stamps. Detections not in any tracklet can be kept
+  on-site only, with just a count uploaded, if even that is too much.
+- **Backend**: known-object matching (§7), because it needs the full
+  asteroid catalogue and SkyBoT, which would be a large weekly download to
+  the site; plus review (§8) and ADES export (§9).
 
-No local Postgres or SQLite is needed for the linker itself; a local queue
-of pending uploads (plain files or SQLite) is enough to ride out network
-outages.
+Consequences:
+
+- The linker core (§4–5) must be a **DB-free Python module** (numpy, scipy,
+  astropy) that runs on Windows: catalogue files in, field-nights and
+  tracklets out as plain data. It lives with the runner (or in a small
+  shared package both repos import). The backend side is the v29 tables,
+  an upload endpoint and the matcher.
+- Reruns with new linker parameters happen on-site, from the kept
+  catalogues.
+- A local queue of pending uploads (plain files or SQLite) rides out
+  network outages. No local Postgres is needed.
 
 ## 4. Frame grouping (field-nights)
 
@@ -569,9 +581,13 @@ accuracy is established.
 
 1. ~~MPC observatory codes?~~ Answered: neither site has one; see §9.1.
 2. ~~Storage split?~~ Answered: extra files are fine; see §3.
-3. How is the **observatory PC clock** synchronised, and what does DATE-OBS
-   mean in the NINA files we have?
-4. Typical **archival sub exposures and binning** (300 s at bin 1? shorter
-   for RGB?), which set `rate_max` and the expected depth.
-5. Upload bandwidth from the Namibia site: is ~1–10 MB per frame of
-   catalogue upload acceptable (§3, "Where it runs")?
+3. ~~Clock sync?~~ Plain Windows NTP. The default Windows time service is
+   often only good to around a second, which is ~0.6″ along-track for a
+   main-belter. Before reporting, tighten it (a proper NTP client, or a
+   GPS time source) and check the along-track O−C mean of known objects
+   (§10). `time_err_s` defaults to 1 s until that is measured. Still to
+   check: DATE-OBS in NINA files marks the exposure start.
+4. ~~Exposures?~~ Archive: 180–300 s, bin 1. At 300 s and FWHM ≈ 4″,
+   point-source linking covers up to ~1.6″/min (§2); 600 s halves that and
+   gains ~0.4 mag. Recommendation for dedicated search runs: ≤ 300 s.
+5. ~~Where does processing run?~~ On-site; see §3.
