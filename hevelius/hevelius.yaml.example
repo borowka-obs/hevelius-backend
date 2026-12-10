@@ -12,6 +12,10 @@ paths:
   # The path where to store DB backups.
   backup-path: /mnt/volume1/astro/backup
 
+  # Where frame source catalogues uploaded by hevelius-runner `volumes process` are kept
+  # (gzipped FITS, <scope_id>/<task_id>.cat.fits.gz). Default: <repo-path>/catalogs
+  # catalog-path: /mnt/volume1/astro/catalogs
+
 jwt:
   secret-key: your-secret-key-here  # Change this in production! Make it at least 32 characters long.
 

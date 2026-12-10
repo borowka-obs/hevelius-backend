@@ -1242,97 +1242,52 @@ class UsersAuditLogResponseSchema(Schema):
     pages = fields.Integer()
 
 
-# --- Frame processing and source detections (schema v28) ---------------------
+# --- Frame analysis (schema v28) ---------------------------------------------
 
-class FrameProcessingSchema(Schema):
+class FrameAnalysisSchema(Schema):
     """Per-frame result of calibration, plate solving and source extraction."""
-    processed_at = fields.DateTime(dump_only=True)
+    status = fields.String(
+        required=True, validate=validate.OneOf(["ok", "unsolved", "failed", "rejected"]),
+        metadata={"description": "ok, unsolved, failed or rejected"},
+    )
+    mid_time_jd = fields.Float(required=True, metadata={"description": "UTC JD of mid-exposure"})
+    time_err_s = fields.Float(allow_none=True, metadata={"description": "Clock error estimate (s)"})
+    catalog_path = fields.String(
+        allow_none=True, validate=validate.Length(max=512),
+        metadata={"description": "Sidecar catalogue path on the observatory PC"},
+    )
+    catalog_server_path = fields.String(
+        dump_only=True, allow_none=True,
+        metadata={"description": "Uploaded catalogue copy on the server (set by PUT .../catalog)"},
+    )
+    extractor = fields.String(allow_none=True, validate=validate.Length(max=64))
+    n_sources = fields.Integer(allow_none=True)
+    fwhm_arcsec = fields.Float(allow_none=True)
+    astrom_rms = fields.Float(allow_none=True, metadata={"description": "arcsec"})
+    zero_point = fields.Float(allow_none=True)
+    lim_mag = fields.Float(allow_none=True, metadata={"description": "5 sigma limiting magnitude"})
+    phot_band = fields.String(allow_none=True, validate=validate.Length(max=8))
+    analysed_at = fields.DateTime(dump_only=True)
     runner_version = fields.String(allow_none=True, validate=validate.Length(max=32))
-    calibration = fields.String(
-        allow_none=True, validate=validate.Length(max=64),
-        metadata={"description": "Applied master frames, e.g. 'bias,dark,flat'"},
-    )
-    solver = fields.String(
-        allow_none=True, validate=validate.Length(max=32),
-        metadata={"description": "Plate solver used: astap, astrometry.net, header"},
-    )
-    ra = fields.Float(allow_none=True, metadata={"description": "Frame center RA (deg, J2000)"})
-    decl = fields.Float(allow_none=True, metadata={"description": "Frame center Dec (deg, J2000)"})
-    pixscale = fields.Float(allow_none=True, metadata={"description": "arcsec/pixel"})
-    rotation = fields.Float(allow_none=True, metadata={"description": "Position angle (deg)"})
-    fov_x = fields.Float(allow_none=True, metadata={"description": "Field width (deg)"})
-    fov_y = fields.Float(allow_none=True, metadata={"description": "Field height (deg)"})
-    wcs = fields.Dict(allow_none=True, metadata={"description": "WCS keywords (CRVAL/CRPIX/CD/SIP...)"})
+    solver = fields.String(allow_none=True, validate=validate.Length(max=32),
+                           metadata={"description": "astap, astrometry.net or header"})
+    calibration = fields.String(allow_none=True, validate=validate.Length(max=64),
+                                metadata={"description": "Applied masters, e.g. 'bias,dark,flat'"})
+    ra_center = fields.Float(allow_none=True, metadata={"description": "deg"})
+    dec_center = fields.Float(allow_none=True, metadata={"description": "deg"})
+    pixscale = fields.Float(allow_none=True, metadata={"description": "arcsec/px"})
+    rotation = fields.Float(allow_none=True, metadata={"description": "deg"})
+    fov_x = fields.Float(allow_none=True, metadata={"description": "deg"})
+    fov_y = fields.Float(allow_none=True, metadata={"description": "deg"})
+    wcs = fields.Dict(allow_none=True, metadata={"description": "WCS keywords"})
     bkg_median = fields.Float(allow_none=True)
     bkg_rms = fields.Float(allow_none=True)
-    fwhm_median = fields.Float(allow_none=True, metadata={"description": "Median FWHM (pixels)"})
-    n_sources = fields.Integer(allow_none=True)
-    detect_threshold = fields.Float(allow_none=True, metadata={"description": "Sigma threshold"})
-    zeropoint = fields.Float(allow_none=True)
-    mag_limit = fields.Float(allow_none=True)
+    fwhm_px = fields.Float(allow_none=True)
+    detect_threshold = fields.Float(allow_none=True)
 
 
-class DetectionSchema(Schema):
-    """One source extracted from a frame."""
-    detection_id = fields.Integer(dump_only=True)
-    x = fields.Float(required=True, metadata={"description": "Pixel x (0-based)"})
-    y = fields.Float(required=True, metadata={"description": "Pixel y (0-based)"})
-    ra = fields.Float(allow_none=True, metadata={"description": "deg, J2000"})
-    decl = fields.Float(allow_none=True, metadata={"description": "deg, J2000"})
-    flux = fields.Float(allow_none=True)
-    flux_err = fields.Float(allow_none=True)
-    mag_inst = fields.Float(allow_none=True)
-    mag_err = fields.Float(allow_none=True)
-    fwhm = fields.Float(allow_none=True)
-    a = fields.Float(allow_none=True)
-    b = fields.Float(allow_none=True)
-    theta = fields.Float(allow_none=True)
-    peak = fields.Float(allow_none=True)
-    snr = fields.Float(allow_none=True)
-    flags = fields.Integer(allow_none=True)
-
-
-class DetectionsUploadSchema(Schema):
-    frame = fields.Nested(
-        FrameProcessingSchema, allow_none=True,
-        metadata={"description": "Frame-level results. Required unless append is true."},
-    )
-    detections = fields.List(
-        fields.Nested(DetectionSchema), required=True,
-        validate=validate.Length(max=50000),
-        metadata={"description": "Sources (at most 50000 per request; send more with append=true)"},
-    )
-    append = fields.Boolean(
-        load_default=False,
-        metadata={"description": (
-            "false (default): replace the frame row and all existing detections for this task. "
-            "true: add detections to those already stored (for chunked uploads)."
-        )},
-    )
-
-    @validates_schema
-    def _frame_required_unless_append(self, data, **_kwargs):
-        if not data.get("append") and data.get("frame") is None:
-            raise ValidationError("frame is required unless append is true", "frame")
-
-
-class DetectionsUploadResponseSchema(Schema):
+class FrameAnalysisResponseSchema(Schema):
     status = fields.Boolean()
     task_id = fields.Integer()
-    inserted = fields.Integer(metadata={"description": "Detections inserted by this request"})
-    total = fields.Integer(metadata={"description": "Detections stored for this task after the request"})
-    msg = fields.String()
-
-
-class DetectionsQuerySchema(Schema):
-    limit = fields.Integer(load_default=1000, validate=validate.Range(min=1, max=100000))
-    offset = fields.Integer(load_default=0, validate=validate.Range(min=0))
-
-
-class DetectionsGetResponseSchema(Schema):
-    status = fields.Boolean()
-    task_id = fields.Integer()
-    frame = fields.Nested(FrameProcessingSchema, allow_none=True)
-    total = fields.Integer()
-    detections = fields.List(fields.Nested(DetectionSchema))
+    analysis = fields.Nested(FrameAnalysisSchema, allow_none=True)
     msg = fields.String()

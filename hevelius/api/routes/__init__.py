@@ -20,7 +20,7 @@ def register_blueprints(api, app):
         "projects",
         "catalogs",
         "asteroids",
-        "detections",
+        "frame_analysis",
     ):
         importlib.import_module(f"hevelius.api.routes.{_mod}")
 

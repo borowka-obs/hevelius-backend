@@ -1,0 +1,47 @@
+-- Schema version 28: per-frame analysis results (asteroid search pipeline, stage 1).
+--
+-- Written by hevelius-runner's `volumes process` step (calibrate -> plate solve ->
+-- source extraction). The full source list of each frame stays in a FITS sidecar
+-- catalogue (<frame>.cat.fits) next to the image on the observatory PC; the runner
+-- also uploads a gzipped copy that the backend keeps under paths.catalog-path for
+-- the moving-object linker. Only the per-frame summary lives in the database.
+-- Transient detections, frame groups and tracklets come with the linker (v29).
+--
+-- One row per analysed task; re-processing a frame replaces it.
+
+CREATE TABLE IF NOT EXISTS frame_analysis (
+    task_id INTEGER PRIMARY KEY REFERENCES tasks(task_id) ON DELETE CASCADE,
+    status VARCHAR(16) NOT NULL,          -- ok, unsolved, failed, rejected
+    mid_time_jd DOUBLE PRECISION NOT NULL,-- UTC JD of mid-exposure
+    time_err_s REAL,                      -- best estimate of clock error, seconds
+    catalog_path VARCHAR(512),            -- sidecar file on the observatory PC
+    catalog_server_path VARCHAR(512),     -- uploaded copy on the server (gzipped)
+    extractor VARCHAR(64),                -- name + version, e.g. 'sep 1.4.1'
+    n_sources INTEGER,
+    fwhm_arcsec REAL,
+    astrom_rms REAL,                      -- arcsec vs reference catalogue (NULL until fitted)
+    zero_point REAL,                      -- NULL until photometric calibration
+    lim_mag REAL,                         -- 5 sigma, NULL until photometric calibration
+    phot_band VARCHAR(8),
+    analysed_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    -- Extras recorded by the runner.
+    runner_version VARCHAR(32),
+    solver VARCHAR(32),                   -- astap, astrometry.net, header
+    calibration VARCHAR(64),              -- applied masters, e.g. 'bias,dark,flat'
+    ra_center DOUBLE PRECISION,           -- deg, J2000/ICRS
+    dec_center DOUBLE PRECISION,
+    pixscale DOUBLE PRECISION,            -- arcsec/px
+    rotation DOUBLE PRECISION,            -- deg, position angle of +Y, east of north
+    fov_x DOUBLE PRECISION,               -- deg
+    fov_y DOUBLE PRECISION,               -- deg
+    wcs JSONB,                            -- WCS keywords (CRVAL/CRPIX/CD/SIP ...)
+    bkg_median REAL,                      -- ADU
+    bkg_rms REAL,                         -- ADU
+    fwhm_px REAL,
+    detect_threshold REAL                 -- sigma
+);
+
+CREATE INDEX IF NOT EXISTS frame_analysis_center_idx ON frame_analysis (ra_center, dec_center);
+CREATE INDEX IF NOT EXISTS frame_analysis_mid_time_idx ON frame_analysis (mid_time_jd);
+
+UPDATE schema_version SET version = 28;

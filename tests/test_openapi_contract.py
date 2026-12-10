@@ -79,7 +79,8 @@ class TestOpenAPISpec(unittest.TestCase):
             "/api/asteroid-tags/{tag_id}",
             "/api/asteroids/{asteroid_id}/tags",
             "/api/asteroids/{asteroid_id}/tags/{tag_id}",
-            "/api/tasks/{task_id}/detections",
+            "/api/tasks/{task_id}/analysis",
+            "/api/tasks/{task_id}/analysis/catalog",
         }
         self.assertEqual(paths, expected, "OpenAPI paths should match implemented routes")
 

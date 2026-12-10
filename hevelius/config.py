@@ -84,6 +84,7 @@ def load_config(return_metadata=False):
         'HEVELIUS_DB_PASSWORD': ('database', 'password'),
         'HEVELIUS_REPO_PATH': ('paths', 'repo-path'),
         'HEVELIUS_BACKUP_PATH': ('paths', 'backup-path'),
+        'HEVELIUS_CATALOG_PATH': ('paths', 'catalog-path'),
         'JWT_SECRET_KEY': ('jwt', 'secret-key'),
         'HEVELIUS_WEB_BASE_URL': ('web', 'base-url'),
         'HEVELIUS_SMTP_HOST': ('smtp', 'host'),
@@ -134,3 +135,16 @@ def config_db_get(cfg=None):
     result.pop('dbname', None)
 
     return result
+
+
+def catalog_path_get(cfg=None) -> str:
+    """Directory for uploaded frame source catalogues (paths.catalog-path).
+
+    Defaults to ``<repo-path>/catalogs``.
+    """
+    if cfg is None:
+        cfg = load_config()
+    paths = cfg.get('paths') or {}
+    if paths.get('catalog-path'):
+        return str(paths['catalog-path'])
+    return os.path.join(str(paths.get('repo-path') or DEFAULT_CONFIG['paths']['repo-path']), 'catalogs')

@@ -20,20 +20,25 @@ python bin/hevelius migrate
 
 he_solved_ra - Right Ascension, from the plate solving, in degrees (0-359)
 
-### Schema version 28 (frame processing and detections)
+### Schema version 28 (frame analysis)
 
 First building block of the asteroid search pipeline. Filled by hevelius-runner's
-`volumes process` step through `POST /api/tasks/{task_id}/detections`.
+`volumes process` step through `POST /api/tasks/{task_id}/analysis`.
 
-- **frame_processing** (new, one row per task) – plate solution (center **ra**/**decl**,
-  **pixscale**, **rotation**, **fov_x**/**fov_y**, full **wcs** as JSONB), which solver and
-  calibration masters were used, background median/rms, median FWHM, source count and
-  extraction threshold. **zeropoint** and **mag_limit** stay NULL until photometric
-  calibration exists. Re-processing a frame replaces the row.
-- **detections** (new) – one row per extracted source: pixel **x**/**y**, **ra**/**decl**,
-  flux and instrumental magnitude with errors, shape (**fwhm**, **a**, **b**, **theta**),
-  **peak**, **snr** and sep **flags**. Indexed by **task_id** and **(decl, ra)**. Both tables
-  cascade-delete with their task.
+- **frame_analysis** (new, one row per analysed task) – **status** (ok, unsolved, failed,
+  rejected), **mid_time_jd** (UTC mid-exposure), sidecar **catalog_path** on the observatory
+  PC and **catalog_server_path** of the uploaded copy, **extractor**, **n_sources**,
+  **fwhm_arcsec**/**fwhm_px**, plate solution (**ra_center**/**dec_center**, **pixscale**,
+  **rotation**, **fov_x**/**fov_y**, full **wcs** as JSONB), which solver and calibration
+  masters were used, background median/rms and extraction threshold. **astrom_rms**,
+  **zero_point**, **lim_mag** and **phot_band** stay NULL until astrometric/photometric
+  calibration against Gaia exists. Re-processing a frame replaces the row; it
+  cascade-deletes with its task.
+- Per-source data is **not** in the database: each frame's full source list is a FITS
+  catalogue (`<frame>.cat.fits`) next to the image, and a gzipped copy uploaded through
+  `PUT /api/tasks/{task_id}/analysis/catalog` is kept under `paths.catalog-path`
+  (default `<repo-path>/catalogs`) as `<scope_id>/<task_id>.cat.fits.gz`. Transient
+  detections, frame groups and tracklets come with the moving-object linker (v29).
 
 ### Schema version 27 (sky grid indexes)
 

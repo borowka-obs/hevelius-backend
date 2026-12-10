@@ -1895,51 +1895,97 @@ components:
           type: integer
         pages:
           type: integer
-    FrameProcessing:
+    FrameAnalysis:
       type: object
       description: >
-        Per-frame result of calibration, plate solving and source extraction
-        (written by hevelius-runner `volumes process`).
+        Per-frame result of calibration, plate solving and source extraction,
+        written by hevelius-runner `volumes process`. The full source list lives in
+        the frame's FITS catalogue (see /api/tasks/{task_id}/analysis/catalog).
+      required: [status, mid_time_jd]
       properties:
-        processed_at:
+        status:
+          type: string
+          enum: [ok, unsolved, failed, rejected]
+        mid_time_jd:
+          type: number
+          description: UTC JD of mid-exposure
+        time_err_s:
+          type: number
+          nullable: true
+          description: Clock error estimate (s)
+        catalog_path:
+          type: string
+          nullable: true
+          maxLength: 512
+          description: Sidecar catalogue path on the observatory PC
+        catalog_server_path:
+          type: string
+          nullable: true
+          readOnly: true
+          description: Uploaded catalogue copy on the server
+        extractor:
+          type: string
+          nullable: true
+          description: Source extractor name and version
+        n_sources:
+          type: integer
+          nullable: true
+        fwhm_arcsec:
+          type: number
+          nullable: true
+        astrom_rms:
+          type: number
+          nullable: true
+          description: Astrometric RMS vs reference catalogue (arcsec)
+        zero_point:
+          type: number
+          nullable: true
+        lim_mag:
+          type: number
+          nullable: true
+          description: 5 sigma limiting magnitude
+        phot_band:
+          type: string
+          nullable: true
+        analysed_at:
           type: string
           format: date-time
           readOnly: true
         runner_version:
           type: string
           nullable: true
-        calibration:
-          type: string
-          nullable: true
-          description: Applied master frames, e.g. 'bias,dark,flat'
         solver:
           type: string
           nullable: true
-          description: Plate solver used (astap, astrometry.net, header)
-        ra:
+          description: astap, astrometry.net or header
+        calibration:
+          type: string
+          nullable: true
+          description: Applied masters, e.g. 'bias,dark,flat'
+        ra_center:
           type: number
           nullable: true
-          description: Frame center RA (deg, J2000)
-        decl:
+          description: Frame center RA (deg)
+        dec_center:
           type: number
           nullable: true
-          description: Frame center Dec (deg, J2000)
+          description: Frame center Dec (deg)
         pixscale:
           type: number
           nullable: true
-          description: arcsec/pixel
+          description: arcsec/px
         rotation:
           type: number
           nullable: true
-          description: Position angle (deg)
+          description: Position angle of +Y, east of north (deg)
         fov_x:
           type: number
           nullable: true
-          description: Field width (deg)
+          description: deg
         fov_y:
           type: number
           nullable: true
-          description: Field height (deg)
+          description: deg
         wcs:
           type: object
           nullable: true
@@ -1951,129 +1997,24 @@ components:
         bkg_rms:
           type: number
           nullable: true
-        fwhm_median:
+        fwhm_px:
           type: number
-          nullable: true
-          description: Median FWHM (pixels)
-        n_sources:
-          type: integer
           nullable: true
         detect_threshold:
           type: number
           nullable: true
-          description: Extraction threshold (sigma above background)
-        zeropoint:
-          type: number
-          nullable: true
-        mag_limit:
-          type: number
-          nullable: true
-    Detection:
-      type: object
-      description: One source extracted from a frame.
-      required: [x, y]
-      properties:
-        detection_id:
-          type: integer
-          readOnly: true
-        x:
-          type: number
-          description: Pixel x (0-based)
-        y:
-          type: number
-          description: Pixel y (0-based)
-        ra:
-          type: number
-          nullable: true
-          description: deg, J2000
-        decl:
-          type: number
-          nullable: true
-          description: deg, J2000
-        flux:
-          type: number
-          nullable: true
-        flux_err:
-          type: number
-          nullable: true
-        mag_inst:
-          type: number
-          nullable: true
-          description: -2.5 log10(flux / exposure)
-        mag_err:
-          type: number
-          nullable: true
-        fwhm:
-          type: number
-          nullable: true
-        a:
-          type: number
-          nullable: true
-        b:
-          type: number
-          nullable: true
-        theta:
-          type: number
-          nullable: true
-        peak:
-          type: number
-          nullable: true
-        snr:
-          type: number
-          nullable: true
-        flags:
-          type: integer
-          nullable: true
-    DetectionsUpload:
-      type: object
-      required: [detections]
-      properties:
-        frame:
-          allOf:
-            - $ref: '#/components/schemas/FrameProcessing'
-          nullable: true
-          description: Frame-level results. Required unless append is true.
-        detections:
-          type: array
-          maxItems: 50000
-          items:
-            $ref: '#/components/schemas/Detection'
-        append:
-          type: boolean
-          default: false
-          description: >
-            false (default) replaces the frame row and all existing detections for the task.
-            true adds detections to those already stored (chunked uploads).
-    DetectionsUploadResponse:
+          description: Extraction threshold (sigma)
+    FrameAnalysisResponse:
       type: object
       properties:
         status:
           type: boolean
         task_id:
           type: integer
-        inserted:
-          type: integer
-        total:
-          type: integer
-        msg:
-          type: string
-    DetectionsResponse:
-      type: object
-      properties:
-        status:
-          type: boolean
-        task_id:
-          type: integer
-        frame:
+        analysis:
           allOf:
-            - $ref: '#/components/schemas/FrameProcessing'
+            - $ref: '#/components/schemas/FrameAnalysis'
           nullable: true
-        total:
-          type: integer
-        detections:
-          type: array
-          items:
-            $ref: '#/components/schemas/Detection'
         msg:
           type: string
 paths:
@@ -4496,70 +4437,45 @@ paths:
                 $ref: '#/components/schemas/StatusMsg'
       security:
         - bearerAuth: []
-  /api/tasks/{task_id}/detections:
+  /api/tasks/{task_id}/analysis:
+    parameters:
+      - name: task_id
+        in: path
+        required: true
+        schema:
+          type: integer
     get:
-      summary: Get frame processing results and detections
-      description: >
-        Returns the processing summary (plate solution, background, FWHM) and a page
-        of detected sources for a frame.
-      parameters:
-        - name: task_id
-          in: path
-          required: true
-          schema:
-            type: integer
-        - name: limit
-          in: query
-          schema:
-            type: integer
-            default: 1000
-            minimum: 1
-            maximum: 100000
-        - name: offset
-          in: query
-          schema:
-            type: integer
-            default: 0
-            minimum: 0
+      summary: Get frame analysis summary
+      description: Returns the frame's analysis summary, or analysis null if it was not analysed yet.
       responses:
         '200':
-          description: Processing results
+          description: Analysis summary
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/DetectionsResponse'
+                $ref: '#/components/schemas/FrameAnalysisResponse'
         '404':
           description: Task not found
       security:
         - bearerAuth: []
     post:
-      summary: Store frame processing results and detections
+      summary: Store frame analysis summary
       description: >
-        Called by hevelius-runner `volumes process`. Without append, replaces any
-        earlier results for the task (re-processing is idempotent). Frames with more
-        than 50000 sources are uploaded in chunks: first without append, then with
-        append true. Only the task owner may write.
-      parameters:
-        - name: task_id
-          in: path
-          required: true
-          schema:
-            type: integer
+        Called by hevelius-runner `volumes process`. Replaces any earlier summary
+        for the task. Only the task owner may write.
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/DetectionsUpload'
+              $ref: '#/components/schemas/FrameAnalysis'
       responses:
         '200':
           description: Stored
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/DetectionsUploadResponse'
-        '400':
-          description: append true without an earlier upload
+                $ref: '#/components/schemas/FrameAnalysisResponse'
         '403':
           description: Task belongs to another user
         '404':
@@ -4569,13 +4485,7 @@ paths:
       security:
         - bearerAuth: []
     delete:
-      summary: Remove frame processing results and detections
-      parameters:
-        - name: task_id
-          in: path
-          required: true
-          schema:
-            type: integer
+      summary: Remove frame analysis summary and stored catalogue
       responses:
         '200':
           description: Removed
@@ -4587,5 +4497,59 @@ paths:
           description: Task belongs to another user
         '404':
           description: Task not found
+      security:
+        - bearerAuth: []
+  /api/tasks/{task_id}/analysis/catalog:
+    parameters:
+      - name: task_id
+        in: path
+        required: true
+        schema:
+          type: integer
+    put:
+      summary: Upload frame source catalogue
+      description: >
+        Request body is the frame's FITS source catalogue (<frame>.cat.fits written by
+        hevelius-runner), gzip-compressed. The analysis summary must be POSTed first.
+        Stored as <paths.catalog-path>/<scope_id>/<task_id>.cat.fits.gz for the
+        moving-object linker. At most 200 MB.
+      requestBody:
+        required: true
+        content:
+          application/gzip:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '200':
+          description: Stored
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatusMsg'
+        '400':
+          description: Body is not a gzipped FITS file
+        '403':
+          description: Task belongs to another user
+        '404':
+          description: Task not found
+        '409':
+          description: No analysis summary for this task yet
+        '413':
+          description: Catalogue too large
+      security:
+        - bearerAuth: []
+    get:
+      summary: Download frame source catalogue
+      responses:
+        '200':
+          description: Gzipped FITS catalogue
+          content:
+            application/gzip:
+              schema:
+                type: string
+                format: binary
+        '404':
+          description: Task not found or no catalogue stored
       security:
         - bearerAuth: []
