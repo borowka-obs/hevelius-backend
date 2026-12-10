@@ -469,7 +469,7 @@ hevelius ades export --tracklets 1234,1235 --out obs.psv
 
 ## 9. MPC ADES export
 
-Format: **ADES PSV** (simpler to eyeball; XML is equivalent). Submission goes
+Format: **ADES PSV** (simpler to eyeball; XML is equivalent), **ADES version 2022**, which the MPC requires from 30 Dec 2026. The MPC also rejects duplicate timestamps from 12 Nov 2026 onward, so two rows of one object must never share an `obsTime`. Submission goes
 to `https://minorplanetcenter.net/submit_psv` (test endpoint
 `submit_psv_test` first), and the returned submission id is checked with the
 MPC submission status API
