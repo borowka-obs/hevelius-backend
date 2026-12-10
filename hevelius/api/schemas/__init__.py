@@ -1058,6 +1058,59 @@ class AsteroidVisibilityResponseSchema(Schema):
     msg = fields.String()
 
 
+class TaskAsteroidsQuerySchema(Schema):
+    mag_max = fields.Float(
+        load_default=None, allow_none=True,
+        metadata={"description": "Drop asteroids predicted fainter than this (objects without H are kept)"},
+    )
+    margin_px = fields.Float(
+        load_default=0.0, validate=validate.Range(min=0, max=10000),
+        metadata={"description": "Also include asteroids up to this many pixels outside the frame edges"},
+    )
+
+
+class FrameAsteroidSchema(Schema):
+    asteroid_id = fields.Integer()
+    number = fields.Integer(allow_none=True)
+    designation = fields.String()
+    name = fields.String(allow_none=True)
+    ra = fields.Float(metadata={"description": "Predicted astrometric RA (deg, ICRS) at mid-exposure"})
+    dec = fields.Float(metadata={"description": "Predicted astrometric Dec (deg, ICRS) at mid-exposure"})
+    x = fields.Float(allow_none=True, metadata={"description": "Pixel x, 0-based (add 1 for FITS/DS9); null without a CD matrix"})
+    y = fields.Float(allow_none=True, metadata={"description": "Pixel y, 0-based (add 1 for FITS/DS9); null without a CD matrix"})
+    apparent_magnitude = fields.Float(allow_none=True, metadata={"description": "Predicted V magnitude (HG system); null if H unknown"})
+    absolute_magnitude = fields.Float(allow_none=True)
+    r_au = fields.Float(metadata={"description": "Heliocentric distance (AU)"})
+    delta_au = fields.Float(metadata={"description": "Distance from observer (AU)"})
+    phase_deg = fields.Float(metadata={"description": "Sun-asteroid-observer phase angle (deg)"})
+    rate_ra_arcsec_min = fields.Float(metadata={"description": "Motion in RA*cos(Dec) (arcsec/min)"})
+    rate_dec_arcsec_min = fields.Float(metadata={"description": "Motion in Dec (arcsec/min)"})
+    rate_arcsec_min = fields.Float(metadata={"description": "Total sky motion (arcsec/min)"})
+    motion_pa_deg = fields.Float(metadata={"description": "Direction of motion, deg from North through East"})
+    elements_epoch = fields.String(metadata={"description": "MPCORB packed epoch of the orbital elements"})
+    epoch_age_days = fields.Float(metadata={
+        "description": "Observation time minus elements epoch (days); two-body accuracy degrades as this grows"
+    })
+
+
+class TaskAsteroidsResponseSchema(Schema):
+    status = fields.Boolean()
+    task_id = fields.Integer()
+    obs_time = fields.String(metadata={"description": "Mid-exposure time used (UTC, ISO)"})
+    center_ra = fields.Float()
+    center_dec = fields.Float()
+    width_px = fields.Integer()
+    height_px = fields.Integer()
+    topocentric = fields.Boolean(metadata={"description": "False if no site location was known (geocentric positions)"})
+    fov_shape = fields.String(metadata={
+        "description": "'wcs' (exact frame via CD matrix) or 'circle' (half-diagonal radius, no CD matrix)"
+    })
+    search_radius_deg = fields.Float()
+    catalogue_checked = fields.Integer(metadata={"description": "Number of catalogue orbits screened"})
+    asteroids = fields.List(fields.Nested(FrameAsteroidSchema))
+    msg = fields.String()
+
+
 class PasswordResetCompleteBodySchema(Schema):
     token = fields.String(required=True, metadata={"description": "One-time reset token"})
     new_password = fields.String(

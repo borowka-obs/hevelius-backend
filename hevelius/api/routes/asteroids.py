@@ -10,7 +10,7 @@ from flask_smorest import abort
 from astropy.coordinates import EarthLocation
 from astropy import units as u
 
-from hevelius import asteroid, db
+from hevelius import asteroid, db, frame_asteroids
 from hevelius.api.blueprint import blp
 from hevelius.api.schemas import (
     AsteroidDetailResponseSchema,
@@ -25,6 +25,8 @@ from hevelius.api.schemas import (
     AsteroidsListRequestSchema,
     AsteroidsListResponseSchema,
     StatusMsgSchema,
+    TaskAsteroidsQuerySchema,
+    TaskAsteroidsResponseSchema,
 )
 
 logger = logging.getLogger(__name__)
@@ -200,6 +202,65 @@ class AsteroidVisibilityResource(MethodView):
             "status": True,
             "scope_id": scope_id,
             "scope_name": scope_name,
+            **result,
+            "msg": "OK",
+        }
+
+
+_TASK_FRAME_COLS = (
+    "he_solved", "he_solved_ra", "he_solved_dec", "he_solved_refx", "he_solved_refy",
+    "he_pixscalex", "he_pixscaley", "he_solved_ra_change_x", "he_solved_ra_change_y",
+    "he_solved_dec_change_x", "he_solved_dec_change_y", "he_resx", "he_resy",
+    "he_obsstart", "he_exposure", "exposure", "he_jd", "he_site_lat", "he_site_lon",
+)
+
+
+@blp.route("/tasks/<int:task_id>/asteroids")
+class TaskAsteroidsResource(MethodView):
+    @jwt_required()
+    @blp.arguments(TaskAsteroidsQuerySchema, location="query")
+    @blp.response(200, TaskAsteroidsResponseSchema)
+    def get(self, args, task_id):
+        """
+        List known (catalogue) asteroids expected inside a plate-solved frame,
+        with predicted positions, pixel coordinates, magnitudes and motion at
+        mid-exposure. Uses the WCS stored in tasks.he_solved_* and the orbits
+        in the asteroids table (two-body propagation).
+        """
+        cnx = db.connect()
+        cols = ", ".join("t." + c for c in _TASK_FRAME_COLS)
+        rows = db.run_query(
+            cnx,
+            f"SELECT {cols}, s.lat, s.lon, s.alt FROM tasks t "
+            "LEFT JOIN telescopes s ON s.scope_id = t.scope_id WHERE t.task_id = %s",
+            (task_id,),
+        )
+        if not rows:
+            cnx.close()
+            abort(404, message="Task not found.")
+        row = dict(zip(_TASK_FRAME_COLS + ("scope_lat", "scope_lon", "scope_alt"), rows[0]))
+
+        try:
+            frame = frame_asteroids.frame_from_task_row(row)
+        except frame_asteroids.FrameError as e:
+            cnx.close()
+            abort(400, message=str(e))
+
+        location = frame_asteroids.location_for_task(row)
+        try:
+            result = frame_asteroids.find_asteroids_in_frame(
+                cnx, frame, location=location, mag_max=args.get("mag_max"), margin_px=args.get("margin_px", 0.0),
+            )
+        finally:
+            cnx.close()
+
+        return {
+            "status": True,
+            "task_id": task_id,
+            "center_ra": frame["ra"],
+            "center_dec": frame["dec"],
+            "width_px": frame["width"],
+            "height_px": frame["height"],
             **result,
             "msg": "OK",
         }
