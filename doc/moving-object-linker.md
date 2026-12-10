@@ -95,8 +95,9 @@ A 61 MP frame yields tens of thousands to a few hundred thousand sources
 hundreds of millions of rows into Postgres, almost all of them stars we
 immediately discard. Proposal:
 
-- **Full catalogues are files**: one Parquet (or FITS-LDAC) sidecar per frame
-  under a configured `catalog_dir`, including the full WCS header. These are
+- **Full catalogues are files**: one FITS binary-table sidecar per frame
+  (`<stem>.cat.fits`, full WCS in the primary header), written next to the
+  image by the runner. These are
   also the input for future variable-star photometry, so they are kept.
 - **Only transients go into the database**: detections that survive the
   stationary filter for their field-night (typically ~1% of sources).
@@ -255,7 +256,13 @@ re-vetted, or dropped if it falls below `min_det`.
 | `window_frames`, `window_minutes` | 6, 60 | |
 | `max_anchor_pairs` | 3 | |
 
-## 6. Database schema (migration v28, proposed)
+## 6. Database schema (proposed)
+
+`frame_analysis` is created in **v28** by the frame-processing work (runner
+`volumes process`, endpoint `GET/POST/DELETE /api/tasks/{task_id}/analysis`),
+with a few more columns than shown here (solver, calibration, centre,
+pixscale, rotation, FOV, WCS as jsonb, background). It is shown below for
+reference. Everything else in this section is **v29**.
 
 ```sql
 -- Per-frame analysis results (1:1 with tasks that were analysed).
@@ -368,7 +375,7 @@ ALTER TABLE telescopes ADD COLUMN mpc_code varchar(4);
 
 Submission tables (`mpc_submissions`, `mpc_submission_obs` with ADES text,
 submission id, status, acknowledgement) are added with the export step (§9),
-not in v28.
+not in v29.
 
 Spatial lookup across nights (needed later for multi-night linking) can use an
 integer HEALPix index column on `tracklets`; no extension (q3c/pgsphere) is
