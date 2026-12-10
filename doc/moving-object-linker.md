@@ -88,7 +88,7 @@ needs:
 4. **Frame summary**: zero point, limiting magnitude (5σ), median FWHM,
    source count, astrometric RMS, extractor name and version.
 
-### Storage decision (proposed)
+### Storage decision (agreed 2026-12-10)
 
 A 61 MP frame yields tens of thousands to a few hundred thousand sources
 (more for Milky Way targets). Thousands of archival frames would put
@@ -101,6 +101,24 @@ immediately discard. Proposal:
 - **Only transients go into the database**: detections that survive the
   stationary filter for their field-night (typically ~1% of sources).
 - `frame_analysis` (§6) records where the catalogue file is and its summary.
+
+### Where it runs (proposed)
+
+The observatory PCs (Windows 10/11 with NINA) are available for extra
+software, including a local database if needed. Proposal:
+
+- **On-site PC**: plate solving against Gaia DR3 and source extraction, right
+  after each frame lands (runner `volumes`/file monitor hook). It writes the
+  sidecar catalogue next to the FITS file. The 120 MB frame never leaves the
+  site for this purpose.
+- **Upload**: the runner uploads the compressed sidecar catalogue (roughly
+  1–10 MB per frame) and the frame summary to the backend API.
+- **Backend**: grouping, stationary removal, linking, known-object matching,
+  review and ADES export, since that is where the asteroid database lives.
+
+No local Postgres or SQLite is needed for the linker itself; a local queue
+of pending uploads (plain files or SQLite) is enough to ride out network
+outages.
 
 ## 4. Frame grouping (field-nights)
 
@@ -534,12 +552,10 @@ accuracy is established.
 ## 12. Open questions
 
 1. ~~MPC observatory codes?~~ Answered: neither site has one; see §9.1.
-2. Is the **storage split** OK (full catalogues as sidecar files, only
-   transients in Postgres)?
+2. ~~Storage split?~~ Answered: extra files are fine; see §3.
 3. How is the **observatory PC clock** synchronised, and what does DATE-OBS
    mean in the NINA files we have?
 4. Typical **archival sub exposures and binning** (300 s at bin 1? shorter
    for RGB?), which set `rate_max` and the expected depth.
-5. Where do plate solving and source extraction run (on-site PC vs a
-   processing server)? This decides whether catalogues are uploaded to the
-   backend or read from shared storage.
+5. Upload bandwidth from the Namibia site: is ~1–10 MB per frame of
+   catalogue upload acceptable (§3, "Where it runs")?
