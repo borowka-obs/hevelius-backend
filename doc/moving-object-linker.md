@@ -1,6 +1,7 @@
 # Moving-object linker: design
 
-Status: **draft, for review** (no code yet). Living document: update it as
+Status: **draft, for review**. The on-site core (§4–5) is implemented in
+hevelius-runner `src/linker.py` (`volumes link`). Living document: update it as
 decisions are made and as validation numbers come in.
 
 This is the detailed design for one stage of the automated asteroid search
@@ -179,7 +180,10 @@ Three filters, applied in order:
    anything slower than `rate_min` would have left the radius between them.
    This keeps slow movers in short close-spaced runs from being thrown out,
    and needs no external catalogue. All detections in a static cluster are
-   dropped.
+   dropped. If the arc is shorter than `r_static / rate_min`, each frame is
+   compared only with its most distant frames, so in practice the slowest
+   linkable rate is about `2 × r_static / arc` (≈ 0.1″/min for a 40-minute
+   run, ≈ 0.02″/min for 3 hours).
 2. **Sensor-static**: the same clustering in pixel coordinates (`x, y`). With
    dithering, hot pixels, amp glow features and dust artifacts stay fixed on
    the sensor but move on the sky. Clusters present in ≥ 3 frames are
@@ -207,8 +211,11 @@ For a window of frames `F_1 … F_n` sorted by time (n ≥ 3):
    `r_tol = n_σ · √(σ_k² + σ_v²·(t_k − t_a)²)`, where `σ_v` is propagated
    from the anchor centroid errors (default `n_σ = 3`).
 4. Keep the candidate if it has hits in at least `min_det` frames in total
-   (default 3, including anchors) and at least `min_frac` (default 0.6) of
-   frames where the object should have been on the chip.
+   (default 3, including anchors). After extension (§5.3) the tracklet must
+   also have hits in at least `min_frac` (default 0.6) of the frames where
+   it should have been on the chip, counting frames within its arc plus
+   `window_minutes` either side. This last rule removes nearly all chance
+   3-point alignments of noise.
 5. To tolerate a missing anchor (object on a star, frame gap), repeat with
    alternative anchor pairs: (first, second-to-last), (second, last), etc.,
    up to `max_anchor_pairs` (default 3).
@@ -228,6 +235,12 @@ shorter, overlapping by half. Per-window tracklets are then **chained**:
 two tracklets merge when one's linear (or, for arcs > 2 h, quadratic)
 prediction hits the other's detections within `r_tol` and their rates agree.
 The merged tracklet is refitted.
+
+Slow movers barely move inside a 60-minute window, so the window list also
+has long-baseline windows: `window_frames` frames spread evenly over the
+whole arc and over each half of it. Every tracklet is then **extended**: the
+fit is used to look for detections in all other frames of its arc (and up to
+`window_minutes` beyond), which fills gaps and chains windows together.
 
 ### 5.4 Fit and vetting
 
