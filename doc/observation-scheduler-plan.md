@@ -1,8 +1,8 @@
 # Observation Scheduler — Design Plan
 
-Status (2026-11-07): **partly implemented, scope reduced.** OS-1 through OS-5
-are merged, OS-6 is open as a pull request, and the rest has not started
-(table in §7). On 2026-11-07 the scope was cut: the execution event log
+Status (2026-12-12): **partly implemented, scope reduced.** OS-1 through OS-6
+are merged and the rest (OS-7, OS-11, OS-12, OS-13, OS-15, and the rescoped
+OS-14) has not started (table in §7). On 2026-11-07 the scope was cut: the execution event log
 (`observation_events`), statistics, and external telemetry / Grafana exports
 are **out of scope** (§6). Three components remain:
 
@@ -45,6 +45,9 @@ Repos involved: `hevelius-backend` (this repo), `hevelius-web` (UI),
   (OS-9) and telemetry / Grafana (OS-10) removed (§6); OS-14 rescoped
   (§5.10). OS-6 found open as
   [PR #120](https://github.com/borowka-obs/hevelius-backend/pull/120).
+- **2026-12-12** — Status sync: OS-6 recorded as implemented
+  ([#120](https://github.com/borowka-obs/hevelius-backend/pull/120), merged
+  2026-11-07). Suggested order (§7) updated.
 
 ---
 
@@ -793,7 +796,7 @@ this is application code.
 | **OS-3** | Shared observability engine | backend | OS-1, OS-2 | M | **Implemented** ([PR #118](https://github.com/borowka-obs/hevelius-backend/pull/118), merged) | backend#113 (closed) |
 | **OS-4** | Night Plan API rewrite | backend | OS-3 | M | **Implemented** ([PR #119](https://github.com/borowka-obs/hevelius-backend/pull/119), merged) | backend#46 (closed) |
 | **OS-5** | Night Plan web UI | web | OS-4 | S–M | **Implemented** ([PR #173](https://github.com/borowka-obs/hevelius-web/pull/173), merged) | web#164 (closed) |
-| **OS-6** | Observation Planning — backend additions | backend | OS-2 | S | **PR open** ([PR #120](https://github.com/borowka-obs/hevelius-backend/pull/120)) | backend#114 |
+| **OS-6** | Observation Planning — backend additions | backend | OS-2 | S | **Implemented** ([PR #120](https://github.com/borowka-obs/hevelius-backend/pull/120), merged) | backend#114 (closed) |
 | **OS-7** | Observation Planning — web UI | web | OS-6 | M–L | Planned | web#170 |
 | **OS-8** | ~~Observation events (execution log)~~ | — | — | — | **Removed** (§6) | — |
 | **OS-9** | ~~Statistics API~~ | — | — | — | **Removed** (§6) | — |
@@ -877,9 +880,9 @@ request/response types. One fix beyond the brief: Night Plan is now linked
 from the main menu — the route existed before but wasn't reachable from
 the nav.
 
-**OS-6 — Observation Planning: backend additions. PR open**
-([#120](https://github.com/borowka-obs/hevelius-backend/pull/120), mergeable,
-open since 2026-08-06): computed `is_complete` / `subframes_remaining` on
+**OS-6 — Observation Planning: backend additions. Implemented** in
+[PR #120](https://github.com/borowka-obs/hevelius-backend/pull/120) (merged
+2026-11-07): computed `is_complete` / `subframes_remaining` on
 every project the API returns (list, detail, create, update, and the Night
 Plan's project items), from one completion rule moved to
 `hevelius/projects.py` and shared with Night Plan so the numbers can't
@@ -931,13 +934,15 @@ instead of assuming completion or blind-relaunching.
 
 What is left, in the order the dependencies allow:
 
-1. **Merge OS-6** ([PR #120](https://github.com/borowka-obs/hevelius-backend/pull/120))
-   — already written and mergeable; it unblocks OS-7.
+1. ~~Merge OS-6~~ — done
+   ([PR #120](https://github.com/borowka-obs/hevelius-backend/pull/120), merged
+   2026-11-07); OS-7 is unblocked.
 2. **OS-11 (NINA spike)** — no dependencies, but it needs hands-on access to a
    real NINA install, which is why it should start now: OS-13 is the longest
    task left and waits on it.
 3. In parallel with the spike: **OS-12** (runner night plan consumption — OS-4
-   has already landed) and **OS-7** (web, once #120 is merged).
+   has already landed; it also fixes `get_night_plan` still reading the removed
+   `response["tasks"]` key, §5.6) and **OS-7** (web; OS-6 has landed).
 4. **OS-13** (sequence generation) once OS-11 and OS-12 are done.
 5. **OS-14** (small, may fold into OS-13), then **OS-15**.
 
