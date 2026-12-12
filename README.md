@@ -78,6 +78,7 @@ can be loaded.
 - [Commands reference](doc/commands.md) - Available commands are (or soon will) be documented here.
 - [Catalogs](doc/catalogs.md) - Hevelius comes with several astronomical catalogs.
 - [Asteroid observation planning](doc/asteroids.md) - Algorithm and CLI reference for asteroid visibility.
+- [Nightly report design](doc/nightly-report-design.md) - Draft design for nightly sky, weather and observatory activity reports.
 - [Database details](doc/db.md) - The most useful section is probably the paragraph about DB initalization.
 
 ## Developer's corner
