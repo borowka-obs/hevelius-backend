@@ -5,6 +5,12 @@ and this project versioning adheres to [Semantic Versioning](https://semver.org/
 
 ## 0.7.0 (unreleased)
 
+- New `POST /api/task-delete` (`{"task_id": N}`) permanently deletes a task
+  (OS-7). Only the task's owner can delete it, and done tasks (state 6) are
+  refused because they record the image taken for them. The task's project
+  links are removed with it. Failures come back as `status: false` with a
+  `msg`, like `task-update`.
+
 - Rewrote `GET /api/tasks/histogram` (schema v27) as a real SQL-side
   aggregation instead of fetching every matching row into Python - the old
   version (added but never wired up to the frontend) hardcoded 1° bins and

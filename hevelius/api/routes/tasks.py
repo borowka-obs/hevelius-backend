@@ -21,6 +21,7 @@ from hevelius.api.schemas import (
     TaskFindByFilenameResponseSchema,
     TaskGetQuerySchema,
     TaskGetResponseSchema,
+    TaskDeleteRequestSchema,
     TaskUpdateRequestSchema,
     TaskUpdateResponseSchema,
     TasksFilenameListQuerySchema,
@@ -581,3 +582,36 @@ class TaskUpdateResource(MethodView):
         except Exception as e:
             print(f"ERROR: Exception while handling /task-update call: {e}")
             return {'status': False, 'msg': f'Error updating task: {str(e)}'}
+
+
+@blp.route("/task-delete")
+class TaskDeleteResource(MethodView):
+    """POST /api/task-delete: hard delete of a single task."""
+
+    @jwt_required()
+    @blp.arguments(TaskDeleteRequestSchema)
+    @blp.response(200, TaskUpdateResponseSchema)
+    def post(self, args):
+        """Permanently delete a task.
+
+        Only the task's owner can delete it. Done tasks (state 6) are refused:
+        they record the image taken for them, which task-find-by-filename and
+        the project counts rely on. Links to projects (task_projects) go with
+        the task via ON DELETE CASCADE.
+        """
+        current_user_id = jwt_user_id_int()
+        task_id = args['task_id']
+        cnx = db.connect()
+        try:
+            result = db.run_query(cnx, "SELECT user_id, state FROM tasks WHERE task_id = %s", (task_id,))
+            if not result:
+                return {'status': False, 'msg': f'Task {task_id} not found'}
+            task_user_id, state = result[0]
+            if task_user_id != current_user_id:
+                return {'status': False, 'msg': 'Unauthorized: you can only delete your own tasks'}
+            if state == 6:
+                return {'status': False, 'msg': f'Task {task_id} is done and has an image; done tasks cannot be deleted'}
+            db.run_query(cnx, "DELETE FROM tasks WHERE task_id = %s", (task_id,))
+            return {'status': True, 'msg': f'Task {task_id} deleted'}
+        finally:
+            cnx.close()
