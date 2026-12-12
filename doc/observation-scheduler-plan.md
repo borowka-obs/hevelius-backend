@@ -1,7 +1,7 @@
 # Observation Scheduler — Design Plan
 
 Status (2026-12-12): **partly implemented, scope reduced.** OS-1 through OS-6
-are merged and the rest (OS-7, OS-11, OS-12, OS-13, OS-15, and the rescoped
+and OS-12 are merged and the rest (OS-7, OS-11, OS-13, OS-15, and the rescoped
 OS-14) has not started (table in §7). On 2026-11-07 the scope was cut: the execution event log
 (`observation_events`), statistics, and external telemetry / Grafana exports
 are **out of scope** (§6). Three components remain:
@@ -47,7 +47,8 @@ Repos involved: `hevelius-backend` (this repo), `hevelius-web` (UI),
   [PR #120](https://github.com/borowka-obs/hevelius-backend/pull/120).
 - **2026-12-12** — Status sync: OS-6 recorded as implemented
   ([#120](https://github.com/borowka-obs/hevelius-backend/pull/120), merged
-  2026-11-07). Suggested order (§7) updated.
+  2026-11-07). Suggested order (§7) updated. OS-12 implemented
+  ([hevelius-runner #27](https://github.com/borowka-obs/hevelius-runner/pull/27)).
 
 ---
 
@@ -802,7 +803,7 @@ this is application code.
 | **OS-9** | ~~Statistics API~~ | — | — | — | **Removed** (§6) | — |
 | **OS-10** | ~~Telemetry (weather / roof / sensors / ASCOM)~~ | — | — | — | **Removed** (§6) | — |
 | **OS-11** | NINA integration spike (empirical verification) | runner | — | S | Planned | runner#25 |
-| **OS-12** | Runner — night plan consumption | runner | OS-4 | S | Planned | runner#1 (pre-existing, updated) |
+| **OS-12** | Runner — night plan consumption | runner | OS-4 | S | **Implemented** ([runner PR #27](https://github.com/borowka-obs/hevelius-runner/pull/27), merged) | runner#1 |
 | **OS-13** | Runner — NINA Advanced Sequencer generation | runner | OS-11, OS-12 | L | Planned | runner#2 (pre-existing, updated) |
 | **OS-14** | Runner — execution correlation & reporting | runner | OS-13 | S | **Rescoped** (§5.10) | — |
 | **OS-15** | Runner — process lifecycle & scheduling | runner | OS-11, OS-12, OS-13 | M | Planned | — |
@@ -908,8 +909,14 @@ is findings + the actual template file, not a big code change — but OS-13
 and OS-15 are written against its output, not against this document's
 best-effort description of NINA's internals.
 
-**OS-12 — Runner: night plan consumption.** Poll `GET /api/night-plan`
-(§5.8) on a schedule, cache locally.
+**OS-12 — Runner: night plan consumption. Implemented** in
+[hevelius-runner PR #27](https://github.com/borowka-obs/hevelius-runner/pull/27)
+(merged): `get_night_plan` fixed for the OS-4 response shape (`items`, not
+`tasks`) and now sends `date`; each fetched plan is cached per scope and night
+(`paths.night_plan_cache_dir`) with a fallback to it when the backend is
+unreachable; new `night-plan` CLI command; the `run` loop fetches once per
+night using the §1.1 "local time − 12h" label. The NINA target generation it
+feeds (`prepare_sequence_file`) is still the old one, which OS-13 replaces.
 
 **OS-13 — Runner: NINA Advanced Sequencer generation.** The template-clone
 substitution engine (§5.9) — the piece flagged as the hard part. Replaces
@@ -940,9 +947,9 @@ What is left, in the order the dependencies allow:
 2. **OS-11 (NINA spike)** — no dependencies, but it needs hands-on access to a
    real NINA install, which is why it should start now: OS-13 is the longest
    task left and waits on it.
-3. In parallel with the spike: **OS-12** (runner night plan consumption — OS-4
-   has already landed; it also fixes `get_night_plan` still reading the removed
-   `response["tasks"]` key, §5.6) and **OS-7** (web; OS-6 has landed).
+3. In parallel with the spike: ~~OS-12~~ (done,
+   [runner PR #27](https://github.com/borowka-obs/hevelius-runner/pull/27)) and
+   **OS-7** (web; OS-6 has landed).
 4. **OS-13** (sequence generation) once OS-11 and OS-12 are done.
 5. **OS-14** (small, may fold into OS-13), then **OS-15**.
 
