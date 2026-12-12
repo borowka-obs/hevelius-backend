@@ -2848,6 +2848,40 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/TaskUpdateResponse'
+  /api/task-delete:
+    post:
+      summary: Permanently delete a task
+      description: >-
+        Hard-deletes a task. Only the task's owner can delete it. Done tasks
+        (state 6) are refused, since they record the image taken for them.
+        The task's project links (task_projects) are removed with it.
+        Failures are reported as status false with a msg, like task-update.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - task_id
+              properties:
+                task_id:
+                  type: integer
+                  description: Task ID to delete
+            examples:
+              delete:
+                summary: Delete task 123
+                value:
+                  task_id: 123
+      responses:
+        '200':
+          description: Task delete response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskUpdateResponse'
   /api/night-plan:
     get:
       summary: Get the observing plan for one telescope and one night

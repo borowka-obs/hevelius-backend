@@ -371,6 +371,10 @@ class TaskGetResponseSchema(Schema):
     msg = fields.String()
 
 
+class TaskDeleteRequestSchema(Schema):
+    task_id = fields.Integer(required=True, metadata={"description": "Task ID to delete"})
+
+
 class TaskUpdateRequestSchema(Schema):
     task_id = fields.Integer(required=True, metadata={"description": "Task ID to update"})
     # All other fields are optional

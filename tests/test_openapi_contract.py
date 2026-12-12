@@ -54,6 +54,7 @@ class TestOpenAPISpec(unittest.TestCase):
             "/api/tasks-filename-list",
             "/api/task-get",
             "/api/task-update",
+            "/api/task-delete",
             "/api/night-plan",
             "/api/scopes",
             "/api/scopes/{scope_id}",

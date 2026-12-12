@@ -612,6 +612,110 @@ class TestTaskUpdate(unittest.TestCase):
         os.environ.pop('HEVELIUS_DB_NAME')
 
 
+class TestTaskDelete(unittest.TestCase):
+    """POST /api/task-delete: owner-only hard delete, done tasks refused."""
+
+    def setUp(self):
+        self.app = app.test_client()
+        self.app.testing = True
+        with app.app_context():
+            token = create_access_token(identity=1, additional_claims={'permissions': 1, 'username': 'test_user'})
+            other = create_access_token(identity=2, additional_claims={'permissions': 0, 'username': 'other'})
+        self.headers = {'Authorization': f'Bearer {token}', 'Content-Type': 'application/json'}
+        self.other_headers = {'Authorization': f'Bearer {other}', 'Content-Type': 'application/json'}
+
+    def _add_task(self, **extra):
+        body = {"user_id": 1, "scope_id": 1, "object": "M31", "ra": 0.712, "decl": 41.27, **extra}
+        response = self.app.post('/api/task-add', data=json.dumps(body), headers=self.headers)
+        return json.loads(response.data)['task_id']
+
+    def _delete(self, task_id, headers=None):
+        response = self.app.post('/api/task-delete', data=json.dumps({"task_id": task_id}),
+                                 headers=headers or self.headers)
+        self.assertEqual(response.status_code, 200)
+        return json.loads(response.data)
+
+    def _exists(self, config, task_id):
+        cnx = db.connect(config)
+        try:
+            return bool(db.run_query(cnx, "SELECT 1 FROM tasks WHERE task_id = %s", (task_id,)))
+        finally:
+            cnx.close()
+
+    @use_repository
+    def test_task_delete_success(self, config):
+        """Owner deletes a new task; the row is gone."""
+        os.environ['HEVELIUS_DB_NAME'] = config['database']
+        task_id = self._add_task()
+        data = self._delete(task_id)
+        self.assertTrue(data['status'])
+        self.assertFalse(self._exists(config, task_id))
+        os.environ.pop('HEVELIUS_DB_NAME')
+
+    @use_repository
+    def test_task_delete_removes_project_links(self, config):
+        """Deleting a task drops its task_projects rows (ON DELETE CASCADE)."""
+        os.environ['HEVELIUS_DB_NAME'] = config['database']
+        response = self.app.post('/api/projects', data=json.dumps({"name": "Zq task delete cascade", "scope_id": 1, "ra": 0.5, "decl": 25.0}),
+                                 headers=self.headers)
+        self.assertEqual(response.status_code, 201, response.data)
+        project_id = json.loads(response.data)['project_id']
+        task_id = self._add_task()
+        response = self.app.post(f'/api/projects/{project_id}/tasks/{task_id}', headers=self.headers)
+        self.assertTrue(json.loads(response.data)['status'])
+
+        self.assertTrue(self._delete(task_id)['status'])
+        cnx = db.connect(config)
+        try:
+            links = db.run_query(cnx, "SELECT 1 FROM task_projects WHERE task_id = %s", (task_id,))
+        finally:
+            cnx.close()
+        self.assertEqual(links, [])
+        os.environ.pop('HEVELIUS_DB_NAME')
+
+    @use_repository
+    def test_task_delete_not_found(self, config):
+        """Deleting a missing task reports not found."""
+        os.environ['HEVELIUS_DB_NAME'] = config['database']
+        data = self._delete(999999)
+        self.assertFalse(data['status'])
+        self.assertIn('not found', data['msg'])
+        os.environ.pop('HEVELIUS_DB_NAME')
+
+    @use_repository
+    def test_task_delete_other_users_task_refused(self, config):
+        """Another user's task is refused and kept."""
+        os.environ['HEVELIUS_DB_NAME'] = config['database']
+        task_id = self._add_task()
+        data = self._delete(task_id, headers=self.other_headers)
+        self.assertFalse(data['status'])
+        self.assertIn('unauthorized', data['msg'].lower())
+        self.assertTrue(self._exists(config, task_id))
+        os.environ.pop('HEVELIUS_DB_NAME')
+
+    @use_repository
+    def test_task_delete_done_task_refused(self, config):
+        """Done tasks (state 6) are refused and kept."""
+        os.environ['HEVELIUS_DB_NAME'] = config['database']
+        task_id = self._add_task(state=6, imagename="test/m31-delete.fits")
+        data = self._delete(task_id)
+        self.assertFalse(data['status'])
+        self.assertIn('done', data['msg'])
+        self.assertTrue(self._exists(config, task_id))
+        os.environ.pop('HEVELIUS_DB_NAME')
+
+    def test_task_delete_no_auth(self):
+        """No token gives 401."""
+        response = self.app.post('/api/task-delete', data=json.dumps({"task_id": 1}),
+                                 headers={'Content-Type': 'application/json'})
+        self.assertEqual(response.status_code, 401)
+
+    def test_task_delete_missing_task_id(self):
+        """Missing task_id gives 422."""
+        response = self.app.post('/api/task-delete', data=json.dumps({}), headers=self.headers)
+        self.assertEqual(response.status_code, 422)
+
+
 class TestTasks(unittest.TestCase):
     def setUp(self):
         """Set up test client before each test"""
