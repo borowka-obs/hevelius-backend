@@ -1,7 +1,7 @@
 # Observation Scheduler — Design Plan
 
-Status (2026-12-12): **partly implemented, scope reduced.** OS-1 through OS-6
-and OS-12 are merged and the rest (OS-7, OS-11, OS-13, OS-15, and the rescoped
+Status (2026-12-12): **partly implemented, scope reduced.** OS-1 through OS-7
+and OS-12 are merged and the rest (OS-11, OS-13, OS-15, and the rescoped
 OS-14) has not started (table in §7). On 2026-11-07 the scope was cut: the execution event log
 (`observation_events`), statistics, and external telemetry / Grafana exports
 are **out of scope** (§6). Three components remain:
@@ -49,6 +49,10 @@ Repos involved: `hevelius-backend` (this repo), `hevelius-web` (UI),
   ([#120](https://github.com/borowka-obs/hevelius-backend/pull/120), merged
   2026-11-07). Suggested order (§7) updated. OS-12 implemented
   ([hevelius-runner #27](https://github.com/borowka-obs/hevelius-runner/pull/27)).
+  OS-7 implemented
+  ([backend #129](https://github.com/borowka-obs/hevelius-backend/pull/129),
+  [hevelius-web #209](https://github.com/borowka-obs/hevelius-web/pull/209)):
+  decided two sections (§3.1) and hard task delete (§3.3).
 
 ---
 
@@ -246,6 +250,10 @@ review** — if the desired UX is a single sortable-by-RA table interleaving
 both types row-by-row (not two sections), the client-side merge still
 works, it just does the interleave in JS instead of SQL.
 
+**Decided (2026-12-12): two sections**, projects above tasks. Tasks are
+paginated server-side, so one interleaved table would only sort within a page.
+Implemented in OS-7.
+
 ### 3.2 Backend additions (small)
 
 - `projects` list/detail: add a computed `subframes_remaining` /
@@ -267,7 +275,9 @@ works, it just does the interleave in JS instead of SQL.
 - Task deletion: there is currently no delete path (§0). Decide during
   implementation whether "delete" means a hard DB delete or `state=-1`
   (soft delete) — the `states` table already has a `-1 DELETED` row that
-  nothing currently uses.
+  nothing currently uses. **Decided (2026-12-12): hard delete**, via a new
+  `POST /api/task-delete`
+  ([backend #129](https://github.com/borowka-obs/hevelius-backend/pull/129)).
 
 ---
 
@@ -798,7 +808,7 @@ this is application code.
 | **OS-4** | Night Plan API rewrite | backend | OS-3 | M | **Implemented** ([PR #119](https://github.com/borowka-obs/hevelius-backend/pull/119), merged) | backend#46 (closed) |
 | **OS-5** | Night Plan web UI | web | OS-4 | S–M | **Implemented** ([PR #173](https://github.com/borowka-obs/hevelius-web/pull/173), merged) | web#164 (closed) |
 | **OS-6** | Observation Planning — backend additions | backend | OS-2 | S | **Implemented** ([PR #120](https://github.com/borowka-obs/hevelius-backend/pull/120), merged) | backend#114 (closed) |
-| **OS-7** | Observation Planning — web UI | web | OS-6 | M–L | Planned | web#170 |
+| **OS-7** | Observation Planning — web UI | web | OS-6 | M–L | **Implemented** ([web PR #209](https://github.com/borowka-obs/hevelius-web/pull/209) + [backend PR #129](https://github.com/borowka-obs/hevelius-backend/pull/129), merged) | web#170 (closed) |
 | **OS-8** | ~~Observation events (execution log)~~ | — | — | — | **Removed** (§6) | — |
 | **OS-9** | ~~Statistics API~~ | — | — | — | **Removed** (§6) | — |
 | **OS-10** | ~~Telemetry (weather / roof / sensors / ASCOM)~~ | — | — | — | **Removed** (§6) | — |
@@ -891,12 +901,15 @@ disagree with each other. The `priority` half of this task
 (`task-add` / `task-update` / `tasks` sort, project create / update) already
 landed with OS-2 in #115. No schema change, no new endpoint.
 
-**OS-7 — Observation Planning: web UI.** The unified tasks+projects
-planning screen (§3.1's client-side-merge recommendation), filters, and
-whatever bulk actions turn out to be wanted. Two decisions from §8 land
-here and are worth closing out before/during implementation rather than
-guessing: the unified-vs-two-sections final call (§3.1), and task-delete
-semantics (no delete endpoint exists today — hard delete vs. `state=-1`).
+**OS-7 — Observation Planning: web UI. Implemented** in
+[hevelius-web PR #209](https://github.com/borowka-obs/hevelius-web/pull/209)
+and [backend PR #129](https://github.com/borowka-obs/hevelius-backend/pull/129)
+(both merged 2026-12-12). Both open decisions were settled: **two sections**
+(projects above, tasks below; §3.1) and **hard delete** through a new
+`POST /api/task-delete` (§3.3). The `/planning` screen has filters (telescope,
+name, state, completion, mine only, active projects), priority by drag and
+drop, and bulk priority changes for your own tasks; other bulk actions were
+left out until needed.
 
 **OS-8, OS-9, OS-10 — Removed** on 2026-11-07 (observation events,
 statistics, telemetry / Grafana). See §6.
@@ -949,7 +962,7 @@ What is left, in the order the dependencies allow:
    task left and waits on it.
 3. In parallel with the spike: ~~OS-12~~ (done,
    [runner PR #27](https://github.com/borowka-obs/hevelius-runner/pull/27)) and
-   **OS-7** (web; OS-6 has landed).
+   ~~OS-7~~ (done, [web PR #209](https://github.com/borowka-obs/hevelius-web/pull/209)).
 4. **OS-13** (sequence generation) once OS-11 and OS-12 are done.
 5. **OS-14** (small, may fold into OS-13), then **OS-15**.
 
