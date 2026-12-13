@@ -1,10 +1,11 @@
 # Observation Scheduler — Design Plan
 
-Status (2026-12-12): **partly implemented, scope reduced.** OS-1 through OS-7
-and OS-12 are merged and the rest (OS-11, OS-13, OS-15, and the rescoped
-OS-14) has not started (table in §7). On 2026-11-07 the scope was cut: the execution event log
-(`observation_events`), statistics, and external telemetry / Grafana exports
-are **out of scope** (§6). Three components remain:
+Status (2026-12-13): **implemented.** Every remaining task, OS-1 to OS-7 and
+OS-11 to OS-15, is done (table in §7; OS-14 was folded into OS-13). On
+2026-11-07 the scope was cut: the execution event log (`observation_events`),
+statistics, and external telemetry / Grafana exports are **out of scope** (§6)
+and belong to a separate future project, not to this plan. The three
+components are:
 
 1. Observation Planning (backlog UI: tasks + projects)
 2. Night Plan (per-telescope, per-night subset; read API used by web + runner)
@@ -53,6 +54,15 @@ Repos involved: `hevelius-backend` (this repo), `hevelius-web` (UI),
   ([backend #129](https://github.com/borowka-obs/hevelius-backend/pull/129),
   [hevelius-web #209](https://github.com/borowka-obs/hevelius-web/pull/209)):
   decided two sections (§3.1) and hard task delete (§3.3).
+- **2026-12-13** — Runner side done. OS-11 findings
+  ([runner #28](https://github.com/borowka-obs/hevelius-runner/pull/28)),
+  OS-13 with OS-14 folded in
+  ([runner #29](https://github.com/borowka-obs/hevelius-runner/pull/29)),
+  OS-15 ([runner #30](https://github.com/borowka-obs/hevelius-runner/pull/30)).
+  §5.6–§5.11 now say what was built where it differs from the design (the
+  "As built" notes). Statistics and telemetry, including the nightly report
+  draft ([#128](https://github.com/borowka-obs/hevelius-backend/pull/128)), are
+  left to a separate future project (§6).
 
 ---
 
@@ -540,7 +550,9 @@ what quality — and anything that needs it (per-night statistics, enforcing
   currently has no idea whether a runner is online, stuck, or has been
   silent for six hours. A lightweight heartbeat
   (`POST /api/scopes/{id}/heartbeat` or similar) is worth a line item in
-  whatever session actually builds runner automation.
+  whatever session actually builds runner automation. **Still open after
+  OS-15:** the runner keeps a per-night record on the observatory PC (§5.11),
+  but the backend still doesn't hear about runner liveness or night outcomes.
 
 ### 5.6 Runner architecture — what's already there, what's actually broken
 
@@ -577,6 +589,13 @@ pieces are replaced — it doesn't need a rebuild:
   against a real NINA install. Confirming this is cheap and blocking —
   see §5.7.
 
+**As built:** the broken pieces are gone. `TaskManager.prepare_sequence_file`
+was replaced by the skeleton-based generator (`src/nina_sequence.py`, OS-13),
+`get_night_plan` reads the OS-4 shape (OS-12), and the `-s`-only start was
+replaced by `NinaLauncher` (`src/nina_controller.py`), which starts
+`NINA.exe -p <profile> -s <file> -r -x` and follows NINA's log. `FileMonitor`
+is not used by the night: frames are found from NINA's log instead (§5.10).
+
 ### 5.7 First step: an empirical NINA integration spike (before writing the generator)
 
 NINA's Advanced Sequencer `.json` format is an internal, versioned
@@ -611,6 +630,19 @@ enough to start) that answers, empirically:
 This is **OS-11** below — small, and everything else in this section
 should treat its findings as authoritative over anything asserted here.
 
+**As found** (runner `doc/nina-integration.md`, NINA 3.2.0.9001):
+
+1. The sequence format was taken from NINA-saved files; the runner never
+   builds a tree from scratch.
+2. `-s <file>` alone only **loads** the sequence. Unattended start needs
+   `-p <profile id> -s <file> -r -x` (run, then exit), with no other NINA
+   running (a second NINA can't take the profile and drops the sequence).
+3. The target name reaches the FITS `OBJECT` header and, through
+   `$$TARGETNAME$$` in the profile's file pattern, the folder and file names.
+4. Conditions **skip** a target that isn't valid when it starts (they don't
+   wait); a condition that stays true loops the target. *Wait for…*
+   instructions are the ones that block.
+
 ### 5.8 Night plan consumption
 
 Unremarkable by comparison: the runner polls `GET /api/night-plan` (§4.4)
@@ -619,6 +651,10 @@ the night's sequence, per §5.9's "static per-night snapshot" v1 scoping —
 see the tradeoff called out there) rather than continuously. Response is
 cached locally so a transient network blip doesn't stall sequence
 generation. This is **OS-12**.
+
+**As built:** `night-plan` command and a per-night cache
+(`paths.night_plan_cache_dir`, 14 days kept). The plan is fetched once in the
+afternoon (for sunset and sunrise) and again when the night starts (§5.11).
 
 ### 5.9 NINA Advanced Sequencer generation — the hard part
 
@@ -700,6 +736,28 @@ as a v2 enhancement once §5.7's spike clarifies what the Advanced API
 plugin actually supports for live sequence mutation, rather than guessing
 now.
 
+**As built (OS-13)**, the same idea with these differences:
+
+- **One skeleton per site** (`nina.skeleton_sequence`), saved from NINA by the
+  observatory owner: its Start and End areas are kept as they are, and the
+  **first target** in its Targets area is the template, so no
+  `__HEVELIUS_TEMPLATE__` name is needed.
+- **Target names** are `<name> HEV-T<task_id>` / `<name> HEV-P<project_id>`
+  (e.g. `omega centauri HEV-P2`): readable, one folder per project across
+  nights, and the `HEV-` id at the end is what the runner parses.
+- **A project is one target** with one exposure block per pending subframe
+  (`goal_count − count` frames), not one target per subframe: one slew and
+  centring instead of one per filter. The subframe is recovered from the
+  frame's filter and exposure time, so `HEV-P42-S7` was dropped.
+- **No generated time condition.** Each copy keeps the template target's own
+  conditions (Hakos: above horizon +15°, Sun below −18°, safety monitor) and
+  gets *Loop For Iterations* = 1, so it runs once and is skipped or stopped
+  when it isn't observable. The plan's `check_time_utc` is not turned into a
+  NINA condition.
+- **Order** is the plan's order (`strategy`, §4.4).
+- Filters must match the NINA profile's filter wheel names exactly; items in
+  other filters are left out and listed.
+
 ### 5.10 Execution correlation & reporting (rescoped, small)
 
 Originally: parse the `HEV-…` identifier out of each new FITS file and
@@ -722,6 +780,15 @@ Either way it is a small change on top of OS-13, not a task of its own.
 **OS-14** keeps its number as "rescoped"; whether it survives as a separate
 item should be decided after OS-11.
 
+**As built (folded into OS-13):** the identifier survives (§5.7), so both
+happened. While NINA runs, the runner follows NINA's log and reports each
+target's frames **as the target finishes**: a task gets `imagename` and
+state 6 through `task-update`, a project subframe its `count` raised by the
+frames taken (subframe `PATCH`). NINA saves images in the background, so the
+last frames are reported after NINA exits. `nina report <log>` replays a log
+after a runner crash, and `volumes --tasks --projects` matches `HEV-T…` /
+`HEV-P…` names directly, so a later rescan recounts from disk.
+
 ### 5.11 Process lifecycle & scheduling
 
 Ties §5.8–§5.10 together into the thing that actually runs unattended each
@@ -737,12 +804,31 @@ rather than assuming full completion or, worse, blindly relaunching NINA
 into a crash loop. This is **OS-15**; the §5.5 heartbeat idea is where that
 outcome would be surfaced if it is ever built.
 
+**As built (OS-15):** `run` (or `run --once` from Windows Task Scheduler)
+fetches the plan, waits until its `night_start_utc` (sunset) plus
+`run.start_after_sunset` minutes, fetches the plan again, writes the sequence,
+runs the `before_sequence` hook, NINA, the per-target reporting and the
+`after_sequence` hook. Darkness is left to the skeleton: its Start area has
+*Wait if Sun Altitude* (−18°), because a target started in twilight would be
+skipped by its Sun condition rather than wait (§5.7). NINA that never starts
+the sequence is retried a few times; NINA that quits early is **not**
+restarted that night. Each attempt is added to a night record on the
+observatory PC (`output/night-<date>-scope<id>.json`: `finished`,
+`ended_early`, `not_started`, `nothing_to_observe`, `missed`, `interrupted`,
+with times and frames per target), which also stops a restarted runner from
+running a night twice. Every step is also a command of its own (`night-plan`,
+`nina sequence`, `nina run`, `nina report`, `volumes`); the runner's
+`doc/night-operation.md` describes the night both ways.
+
 ---
 
 ## 6. Out of scope: statistics, telemetry, Grafana
 
 **Cut on 2026-11-07.** Three things this plan used to cover are no longer
-part of the feature:
+part of the feature. They are a goal for a **separate future project**, with
+its own plan; this plan is complete without them. The nightly observatory
+report draft ([#128](https://github.com/borowka-obs/hevelius-backend/pull/128))
+belongs there too.
 
 | Was | Task | Status |
 |---|---|---|
@@ -812,11 +898,11 @@ this is application code.
 | **OS-8** | ~~Observation events (execution log)~~ | — | — | — | **Removed** (§6) | — |
 | **OS-9** | ~~Statistics API~~ | — | — | — | **Removed** (§6) | — |
 | **OS-10** | ~~Telemetry (weather / roof / sensors / ASCOM)~~ | — | — | — | **Removed** (§6) | — |
-| **OS-11** | NINA integration spike (empirical verification) | runner | — | S | Planned | runner#25 |
-| **OS-12** | Runner — night plan consumption | runner | OS-4 | S | **Implemented** ([runner PR #27](https://github.com/borowka-obs/hevelius-runner/pull/27), merged) | runner#1 |
-| **OS-13** | Runner — NINA Advanced Sequencer generation | runner | OS-11, OS-12 | L | Planned | runner#2 (pre-existing, updated) |
-| **OS-14** | Runner — execution correlation & reporting | runner | OS-13 | S | **Rescoped** (§5.10) | — |
-| **OS-15** | Runner — process lifecycle & scheduling | runner | OS-11, OS-12, OS-13 | M | Planned | — |
+| **OS-11** | NINA integration spike (empirical verification) | runner | — | S | **Implemented** ([runner PR #28](https://github.com/borowka-obs/hevelius-runner/pull/28), merged) | runner#25 (closed) |
+| **OS-12** | Runner — night plan consumption | runner | OS-4 | S | **Implemented** ([runner PR #27](https://github.com/borowka-obs/hevelius-runner/pull/27), merged) | runner#1 (closed) |
+| **OS-13** | Runner — NINA Advanced Sequencer generation | runner | OS-11, OS-12 | L | **Implemented** ([runner PR #29](https://github.com/borowka-obs/hevelius-runner/pull/29), merged) | runner#2 (closed) |
+| **OS-14** | Runner — execution correlation & reporting | runner | OS-13 | S | **Implemented**, folded into OS-13 ([runner PR #29](https://github.com/borowka-obs/hevelius-runner/pull/29), merged) | — |
+| **OS-15** | Runner — process lifecycle & scheduling | runner | OS-11, OS-12, OS-13 | M | **Implemented** ([runner PR #30](https://github.com/borowka-obs/hevelius-runner/pull/30)) | — |
 
 **OS-1 — Night identity (`night_date` computation). Implemented** in
 [PR #116](https://github.com/borowka-obs/hevelius-backend/pull/116)
@@ -914,57 +1000,59 @@ left out until needed.
 **OS-8, OS-9, OS-10 — Removed** on 2026-11-07 (observation events,
 statistics, telemetry / Grafana). See §6.
 
-**OS-11 — NINA integration spike.** Empirical verification against a real
-NINA install (§5.7): export one real Advanced Sequencer template, confirm
-`-s`/auto-start behavior, confirm target-name → FITS header/filename
-propagation, confirm available altitude/time condition types. Deliverable
-is findings + the actual template file, not a big code change — but OS-13
-and OS-15 are written against its output, not against this document's
-best-effort description of NINA's internals.
+**OS-11 — NINA integration spike. Implemented** in
+[hevelius-runner PR #28](https://github.com/borowka-obs/hevelius-runner/pull/28)
+(merged; runner#25): findings in the runner's `doc/nina-integration.md`
+(summary in §5.7), NINA-saved reference sequences in
+`templates/nina-hevelius/` and the spike helper `tools/nina_os11_spike.py`.
+Decided after it: the runner starts NINA itself and refuses when NINA is
+already open (the Advanced API plugin is not used), one skeleton sequence
+per site, the profile's file pattern is a deployment step, and two runner
+hooks (`before_sequence`, `after_sequence`).
 
 **OS-12 — Runner: night plan consumption. Implemented** in
 [hevelius-runner PR #27](https://github.com/borowka-obs/hevelius-runner/pull/27)
 (merged): `get_night_plan` fixed for the OS-4 response shape (`items`, not
 `tasks`) and now sends `date`; each fetched plan is cached per scope and night
 (`paths.night_plan_cache_dir`) with a fallback to it when the backend is
-unreachable; new `night-plan` CLI command; the `run` loop fetches once per
-night using the §1.1 "local time − 12h" label. The NINA target generation it
-feeds (`prepare_sequence_file`) is still the old one, which OS-13 replaces.
+unreachable; new `night-plan` CLI command. The night is labelled by the §1.1
+"local time − 12h" rule.
 
-**OS-13 — Runner: NINA Advanced Sequencer generation.** The template-clone
-substitution engine (§5.9) — the piece flagged as the hard part. Replaces
-`TaskManager.prepare_sequence_file` outright. Depends on OS-11's actual
-template/findings, not on a guessed schema.
+**OS-13 — Runner: NINA Advanced Sequencer generation. Implemented** in
+[hevelius-runner PR #29](https://github.com/borowka-obs/hevelius-runner/pull/29)
+(merged; runner#2): `nina sequence` writes the NINA 3.2 sequence for the
+night plan from the site skeleton, `nina run` also starts NINA, follows its
+log and reports per target, `nina report <log>` replays a log, `nina
+profiles` lists profiles, and `doctor` checks the NINA setup. Differences
+from §5.9 are listed there under "As built". `TaskManager.prepare_sequence_file`
+is gone.
 
-**OS-14 — Runner: execution correlation & reporting. Rescoped (small).**
-Originally: parse the `HEV-T#` / `HEV-P#-S#` identifier out of each new FITS
-file and `POST /api/observation-events`. With the event log cut, reporting is
-the existing `volumes` reconciliation, so what is left is making the frames
-the generated sequence produces *matchable by it* (§5.10) — most likely a
-small change folded into OS-13. Whether it survives as a task of its own
-should be decided after OS-11.
+**OS-14 — Runner: execution correlation & reporting. Implemented, folded
+into OS-13** ([runner PR #29](https://github.com/borowka-obs/hevelius-runner/pull/29)):
+the `HEV-…` id survives into `OBJECT` and file names, so the runner reports
+per target from NINA's log while the night runs, and `volumes` matches
+`HEV-T…` / `HEV-P…` directly (§5.10).
 
-**OS-15 — Runner: process lifecycle & scheduling.** Ties OS-12–OS-14
-together into the nightly unattended run (§5.11): scheduled trigger before
-sunset, generate + launch NINA, reconcile the night's frames when the
-sequence ends, detect early NINA exit and record a partial-night outcome
-instead of assuming completion or blind-relaunching.
+**OS-15 — Runner: process lifecycle & scheduling. Implemented** in
+[hevelius-runner PR #30](https://github.com/borowka-obs/hevelius-runner/pull/30):
+`run` waits for the plan's sunset, runs the night once, retries a NINA that
+won't start, doesn't restart a NINA that quit early, and records each night's
+outcome locally; `run --once` for a daily Task Scheduler job. The Hakos
+skeleton waits for darkness in its Start area. Details in §5.11 and in the
+runner's `doc/night-operation.md`, which also gives the step-by-step
+commands.
 
-### Suggested order
+### What's left
 
-What is left, in the order the dependencies allow:
+Nothing in this plan. Not built, and not part of it:
 
-1. ~~Merge OS-6~~ — done
-   ([PR #120](https://github.com/borowka-obs/hevelius-backend/pull/120), merged
-   2026-11-07); OS-7 is unblocked.
-2. **OS-11 (NINA spike)** — no dependencies, but it needs hands-on access to a
-   real NINA install, which is why it should start now: OS-13 is the longest
-   task left and waits on it.
-3. In parallel with the spike: ~~OS-12~~ (done,
-   [runner PR #27](https://github.com/borowka-obs/hevelius-runner/pull/27)) and
-   ~~OS-7~~ (done, [web PR #209](https://github.com/borowka-obs/hevelius-web/pull/209)).
-4. **OS-13** (sequence generation) once OS-11 and OS-12 are done.
-5. **OS-14** (small, may fold into OS-13), then **OS-15**.
+- statistics, telemetry and the nightly report: a separate future project
+  (§6);
+- the open items in §5.5 (repeated-failure policy, a service account for the
+  runner, a runner heartbeat) and the risks in §8 (weather awareness,
+  live-editing a running sequence, cross-target scheduling, ACLs);
+- a first real night at Hakos with real gear: the runner was verified with
+  NINA's simulators only.
 
 ---
 
@@ -1007,8 +1095,8 @@ What is left, in the order the dependencies allow:
   verified per observatory, not an assumption.
 - **Ordering is priority + per-target visibility windows, not real
   scheduling.** Night Plan (§4.2) tells you *what's possible*; §5.9's
-  generator orders target containers by `priority` and gates each with its
-  own altitude/time condition, and NINA's own engine executes them — but
+  generator keeps the plan's order and gates each target with the
+  skeleton's altitude / Sun / safety conditions, and NINA's own engine executes them — but
   none of that optimizes *across* targets (meridian-flip cost,
   filter-change cost, squeezing the most out of a night by re-ordering
   around transit times). That's a genuinely harder scheduling problem,
