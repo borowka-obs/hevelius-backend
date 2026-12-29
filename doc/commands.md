@@ -113,6 +113,17 @@ hevelius task list --object M31 --state DONE
 hevelius task list --user thomson --scope-id 3 --sort-by created --sort-order desc
 ```
 
+## Task statistics
+
+`hevelius task stats` shows all users' observation tasks by state, with one
+row for the observatory, each telescope and each project. The authenticated
+`GET /api/tasks/stats` endpoint provides the same counts.
+
+New tasks have state 1. Completed tasks have finished processing (state 6).
+Other positive states are in progress. Templates and deleted tasks are excluded.
+A task shared between projects counts in each, so project totals can overlap.
+Tasks without a project still count toward their telescope and the overall total.
+
 ## Task groups
 
 Show clusters of frames that share similar coordinates (useful for finding

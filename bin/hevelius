@@ -16,7 +16,7 @@ from hevelius.stats import stats, groups
 from hevelius.cli.db_migrate import migrate
 from hevelius.cli.repo import repo
 from hevelius.cli.task_search import task_search, format_get
-from hevelius.cli.tasks import list_tasks
+from hevelius.cli.tasks import list_tasks, print_task_statistics
 from hevelius.cli.night_plan import night_plan_show
 from hevelius.cli.catalogs import list_catalogs, find_catalog_objects
 from hevelius.cli.users import list_users, add_user, disable_user, enable_user, edit_user_profile
@@ -99,6 +99,7 @@ def run():
 
     task_parser = subparsers.add_parser('task', help="Task-related commands")
     task_sub = task_parser.add_subparsers(dest='task_command', help="Task subcommand")
+    task_sub.add_parser('stats', help="Count tasks by state overall, per telescope and per project")
     task_list = task_sub.add_parser(
         'list',
         help="List tasks (default: latest 100 by task_id)",
@@ -595,6 +596,8 @@ def run():
             return stats()  # see cmd_stats.py
         return parser.print_help()
     if args.command == "task":
+        if args.task_command == "stats":
+            return print_task_statistics()
         if args.task_command == "list":
             return list_tasks(args)
         if args.task_command == "groups":
