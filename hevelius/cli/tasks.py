@@ -4,6 +4,7 @@ import sys
 from datetime import datetime
 
 from hevelius import db
+from hevelius.task_stats import task_statistics
 from hevelius.utils import format_dec, format_ra
 
 
@@ -34,6 +35,29 @@ def _resolve_state(conn, state_arg):
     if state_id is None:
         raise ValueError(f"unknown task state {text!r} (use id or name, e.g. DONE)")
     return state_id
+
+
+def print_task_statistics() -> int:
+    """Print the same observation summary as GET /api/tasks/stats."""
+    conn = db.connect()
+    try:
+        stats = task_statistics(conn)
+    finally:
+        conn.close()
+
+    rows = [("All tasks", stats["overall"])]
+    for scope in stats["telescopes"]:
+        label = f"Telescope #{scope['scope_id']} {scope['name'] or ''}".rstrip()
+        rows.append((label, scope["counts"]))
+    for project in stats["projects"]:
+        rows.append((f"Project #{project['project_id']} {project['name']}", project["counts"]))
+
+    width = max(len(label) for label, _ in rows)
+    print(f"{'Group':<{width}}  {'Total':>10}  {'New':>10}  {'In progress':>12}  {'Completed':>10}")
+    for label, counts in rows:
+        print(f"{label:<{width}}  {counts['total']:>10}  {counts['new']:>10}  "
+              f"{counts['in_progress']:>12}  {counts['completed']:>10}")
+    return 0
 
 
 def list_tasks(args) -> int:

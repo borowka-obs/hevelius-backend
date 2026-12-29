@@ -9,11 +9,13 @@ from flask_jwt_extended import jwt_required
 
 from hevelius import db, config as hevelius_config
 from hevelius import sky_grid
+from hevelius.task_stats import task_statistics
 from hevelius.version import VERSION
 from hevelius.api.auth_utils import (
     jwt_user_id_int,
 )
 from hevelius.api.blueprint import blp
+from hevelius.api.schemas.task_stats import TaskStatisticsSchema
 from hevelius.api.schemas import (
     TaskAddRequestSchema,
     TaskAddResponseSchema,
@@ -142,6 +144,21 @@ class TaskAddResource(MethodView):
                 'status': False,
                 'msg': f'Error creating task: {str(e)}'
             }
+
+
+@blp.route("/tasks/stats")
+class TaskStatisticsResource(MethodView):
+    """Return counts for authenticated observatory users."""
+
+    @jwt_required()
+    @blp.response(200, TaskStatisticsSchema)
+    def get(self):
+        """Count observation tasks by state overall, per telescope and per project."""
+        cnx = db.connect()
+        try:
+            return task_statistics(cnx)
+        finally:
+            cnx.close()
 
 
 @blp.route("/tasks/histogram")

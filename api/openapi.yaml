@@ -184,6 +184,61 @@ components:
         pages:
           type: integer
           description: Total number of pages
+    TaskCounts:
+      type: object
+      required: [total, new, in_progress, completed]
+      properties:
+        total:
+          type: integer
+          minimum: 0
+          description: Observation tasks (state >= 1), excluding templates and deleted rows.
+        new:
+          type: integer
+          minimum: 0
+          description: New tasks (state 1).
+        in_progress:
+          type: integer
+          minimum: 0
+          description: All other positive states while scheduling, observing or processing.
+        completed:
+          type: integer
+          minimum: 0
+          description: Fully processed tasks (state 6).
+    TelescopeTaskStats:
+      type: object
+      required: [scope_id, name, counts]
+      properties:
+        scope_id:
+          type: integer
+        name:
+          type: string
+          nullable: true
+        counts:
+          $ref: '#/components/schemas/TaskCounts'
+    ProjectTaskStats:
+      type: object
+      required: [project_id, name, counts]
+      properties:
+        project_id:
+          type: integer
+        name:
+          type: string
+        counts:
+          $ref: '#/components/schemas/TaskCounts'
+    TaskStatistics:
+      type: object
+      required: [overall, telescopes, projects]
+      properties:
+        overall:
+          $ref: '#/components/schemas/TaskCounts'
+        telescopes:
+          type: array
+          items:
+            $ref: '#/components/schemas/TelescopeTaskStats'
+        projects:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProjectTaskStats'
     TasksHistogramCell:
       type: object
       required: [ra_deg, decl_deg, count, completed_count, project_count]
@@ -2366,6 +2421,25 @@ paths:
                     type: integer
                   msg:
                     type: string
+      security:
+        - bearerAuth: []
+  /api/tasks/stats:
+    get:
+      summary: Observation task counts by state
+      description: >
+        Count each observation once overall and once for its telescope, even
+        when it has no project or belongs to several. Each linked project
+        counts the observation independently. Include empty telescopes and
+        projects with zero counts, ordered by ID. Counts span all users.
+      responses:
+        '200':
+          description: Overall counts and per-telescope and per-project breakdowns
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskStatistics'
+        '401':
+          description: Authentication required
       security:
         - bearerAuth: []
   /api/tasks/histogram:
